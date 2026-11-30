@@ -3,7 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { get } from '@/shared/services/api'
 import { StatusBadge } from '@/shared/components/StatusBadge'
 import { formatDate, formatCurrency } from '@/shared/utils'
-import { BarChart3, Download } from 'lucide-react'
+import { BarChart3 } from 'lucide-react'
+import TransactionReport from '@/features/admin/components/TransactionReport'
+import { ReportTabs, useReportTab } from '@/features/admin/components/ReportTabs'
 
 interface ReportSummary {
   total_users: number
@@ -25,11 +27,13 @@ interface ReportItem {
 }
 
 export default function AdminReports() {
+  const tab = useReportTab()
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
 
   const { data: summary, isLoading: loadingSummary } = useQuery({
     queryKey: ['admin-reports-summary', dateFrom, dateTo],
+    enabled: tab === 'overview',
     queryFn: () =>
       get<ReportSummary>('/admin/reports/summary', {
         params: { from: dateFrom || undefined, to: dateTo || undefined },
@@ -38,6 +42,7 @@ export default function AdminReports() {
 
   const { data: reportsData } = useQuery({
     queryKey: ['admin-reports', dateFrom, dateTo],
+    enabled: tab === 'overview',
     queryFn: () =>
       get<{ data: ReportItem[] }>('/admin/reports', {
         params: { from: dateFrom || undefined, to: dateTo || undefined },
@@ -73,13 +78,15 @@ export default function AdminReports() {
             <h1 className="text-2xl lg:text-3xl font-bold text-[#17201A]">Reports</h1>
             <p className="mt-1 text-sm lg:text-base text-[#6B7280]">System analytics and report generation</p>
           </div>
-          <button className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#16803C] hover:bg-[#126B32] text-white rounded-xl text-sm font-medium transition">
-            <Download className="w-4 h-4" />
-            Export Report
-          </button>
         </div>
       </div>
 
+      <ReportTabs />
+
+      {tab === 'transactions' ? (
+        <TransactionReport />
+      ) : (
+      <>
       <div className="mb-6 flex flex-col sm:flex-row gap-3">
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-[#6B7280] mb-1.5">From</label>
@@ -158,6 +165,8 @@ export default function AdminReports() {
           </table>
         </div>
       </div>
+      </>
+      )}
     </div>
   )
 }

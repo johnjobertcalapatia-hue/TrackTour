@@ -27,7 +27,10 @@ export interface RestaurantDashboardData {
 }
 
 interface SalesDay { date: string; total_orders: number; total_revenue: number | string }
-interface SalesReport { sales_data: SalesDay[]; summary: { total_revenue: number | string; total_orders: number } }
+// Both parts may be missing (no sales yet, an error body, an older API): the
+// dashboard then shows zero instead of crashing (regression 2026-11-30).
+interface SalesReport { sales_data?: SalesDay[]; summary?: { total_revenue?: number | string; total_orders?: number } }
+const salesDays = (r?: SalesReport): SalesDay[] => (r && Array.isArray(r.sales_data) ? r.sales_data : [])
 interface ExpenseSummary { total_expenses: number; by_category: Record<string, number | string> }
 interface BusinessRow { id: number; name?: string; business_name?: string; cover_photo?: string | null }
 
@@ -90,15 +93,15 @@ export default function RestaurantOwnerDashboard({ data, businessId }: { data: R
   const cover = businessList.find((b) => b.id === businessId)?.cover_photo
   const coverUrl = cover ? toAssetUrl(cover) : ''
 
-  const monthDays = monthSales?.sales_data ?? []
-  const monthRevenue = Number(monthSales?.summary.total_revenue ?? 0)
-  const monthOrders = Number(monthSales?.summary.total_orders ?? 0)
+  const monthDays = salesDays(monthSales)
+  const monthRevenue = Number(monthSales?.summary?.total_revenue ?? 0)
+  const monthOrders = Number(monthSales?.summary?.total_orders ?? 0)
   const activeStaff = (staffData?.staff ?? []).filter((s) => s.status === 'active').length
   const totalExpenses = Number(expenses?.total_expenses ?? 0)
   const net = monthRevenue - totalExpenses
 
   const chartData = useMemo(
-    () => (chartSales?.sales_data ?? []).map((d) => ({ date: d.date, label: shortDate(d.date), revenue: Number(d.total_revenue), orders: Number(d.total_orders) })),
+    () => salesDays(chartSales).map((d) => ({ date: d.date, label: shortDate(d.date), revenue: Number(d.total_revenue), orders: Number(d.total_orders) })),
     [chartSales],
   )
   const expenseBars = Object.entries(expenses?.by_category ?? {})
