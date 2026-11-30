@@ -172,6 +172,11 @@ class Delivery extends Model
         return $this->hasOne(TripLog::class);
     }
 
+    public function rideConversations(): HasMany
+    {
+        return $this->hasMany(RideConversation::class);
+    }
+
     public function codPurchases(): HasMany
     {
         return $this->hasMany(CodPurchase::class);

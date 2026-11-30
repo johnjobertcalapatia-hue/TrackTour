@@ -318,7 +318,9 @@ Multi-dimensional rating system:
 - Message listing
 - Unread count
 - Send message (basic implementation)
-- Firebase Realtime DB for chat
+- Order chat through the API, periodically refreshed for new messages
+- A floating Messages shortcut is available across signed-in tourist pages, with
+  an unread badge and a link to the conversation inbox.
 
 ---
 

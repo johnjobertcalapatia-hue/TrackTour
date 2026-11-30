@@ -304,6 +304,10 @@ Route::middleware('token.only')->group(function () {
         Route::post('/transport/route', [TransportController::class, 'route']);
         Route::post('/transport/book', [TransportController::class, 'book']);
         Route::get('/transport/trip/{id}/status', [TransportController::class, 'tripStatus']);
+        Route::get('/transport/trip/{id}/chat', [\App\Http\Controllers\RideChatController::class, 'touristIndex'])->whereNumber('id');
+        Route::get('/transport/trip/{id}/chat/{conversation}/messages', [\App\Http\Controllers\RideChatController::class, 'touristMessages'])->whereNumber('id')->whereNumber('conversation');
+        Route::post('/transport/trip/{id}/chat/{conversation}/messages', [\App\Http\Controllers\RideChatController::class, 'touristSend'])->whereNumber('id')->whereNumber('conversation')->middleware('throttle:30,1');
+        Route::post('/transport/trip/{id}/chat/{conversation}/messages/read', [\App\Http\Controllers\RideChatController::class, 'touristRead'])->whereNumber('id')->whereNumber('conversation')->middleware('throttle:60,1');
         Route::post('/transport/trip/{id}/cancel', [TransportController::class, 'cancelTrip']);
         Route::post('/transport/trip/{id}/destination-change/preview', [TransportController::class, 'previewDestinationChange'])->middleware('throttle:20,1');
         Route::post('/transport/trip/{id}/destination-change', [TransportController::class, 'confirmDestinationChange'])->middleware('throttle:10,1');
@@ -734,6 +738,10 @@ Route::middleware('token.only')->group(function () {
         Route::delete('/deliveries/{delivery}/review', [RiderDeliveryController::class, 'releaseReview']);
         Route::get('/deliveries/active', [RiderDeliveryController::class, 'active']);
         Route::get('/deliveries/completed', [RiderDeliveryController::class, 'completed']);
+        Route::get('/deliveries/{delivery}/ride-chat', [\App\Http\Controllers\RideChatController::class, 'riderIndex'])->whereNumber('delivery');
+        Route::get('/deliveries/{delivery}/ride-chat/messages', [\App\Http\Controllers\RideChatController::class, 'riderMessages'])->whereNumber('delivery');
+        Route::post('/deliveries/{delivery}/ride-chat/messages', [\App\Http\Controllers\RideChatController::class, 'riderSend'])->whereNumber('delivery')->middleware('throttle:30,1');
+        Route::post('/deliveries/{delivery}/ride-chat/read', [\App\Http\Controllers\RideChatController::class, 'riderRead'])->whereNumber('delivery')->middleware('throttle:60,1');
         Route::patch('/deliveries/{delivery}/status', [RiderDeliveryController::class, 'updateStatus']);
         Route::post('/deliveries/{delivery}/cancel-ride', [RiderDeliveryController::class, 'cancelRide']);
         // SOS (2026-11-18): alerts the Bansud Tourism Office; the customer is never told.

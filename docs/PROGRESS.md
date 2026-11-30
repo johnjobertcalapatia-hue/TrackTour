@@ -4821,3 +4821,21 @@ per day; there is no per-delivery issue, and pickups never wait for cash.
   | With the fix, 100-request burst | 100 | 0 | 0 |
 
   Laravel suite: 800 passed, 2 skipped (known environment skips), 0 failures.
+
+## Ride Chat Backend — assignment-scoped text messaging (2026-11-28)
+
+* Added private text conversations per accepted transport-ride rider
+  assignment. The conversation is created in the existing assignment
+  transaction; replacement assignments supersede the prior conversation.
+* Added tourist and assigned-rider HTTP APIs for conversation summaries,
+  paged messages, sending, and read receipts. Messages remain writable until
+  ride completion/cancellation; the tourist retains read-only history, and a
+  superseded rider loses access. Food-order chat is unchanged.
+* Migration: covered by Laravel `RefreshDatabase` feature tests. No production
+  MySQL migration or live-schema verification was performed.
+* Realtime delivery, tourist/rider chat UI, and voice calling remain deferred.
+  HTTP is the current recovery path.
+* Tests: focused chat/acceptance/open-claim suites — 34 passed (146
+  assertions). Full Laravel suite — 1,588 passed, 10,906 assertions, 0
+  failures, 2 skipped. The skips are existing SQLite incompatibilities:
+  Haversine SQL functions and `HAVING` on non-aggregate queries.
