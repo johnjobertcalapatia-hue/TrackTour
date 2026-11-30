@@ -15,6 +15,7 @@ use App\Services\RiderPayoutService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -143,7 +144,33 @@ class AdminPayoutController extends Controller
             'approved_unpaid_amount' => round((float) $q()->where('status', RiderPayout::STATUS_APPROVED)->sum('amount'), 2),
             'paid_today_amount' => round((float) $q()->where('status', RiderPayout::STATUS_PAID)->where('paid_at', '>=', $today)->sum('paid_amount'), 2),
             'paid_today_count' => $q()->where('status', RiderPayout::STATUS_PAID)->where('paid_at', '>=', $today)->count(),
+            // Bansud only (sidebar badge): what waits on the Bansud Tourism Office.
+            'bansud_action_count' => $this->officeMunicipality($request) ? null : $this->bansudActionCount(),
         ], 'Cashout summary.');
+    }
+
+    /**
+     * Requests waiting on the Bansud Tourism Office (decision D2): every
+     * approved cashout (only Bansud sends the GCash payment), cashouts still
+     * to review whose rider Bansud handles (Bansud, no town, or a town without
+     * an active office, as office alerts route them), and compensation
+     * requested on its own that is still open (Bansud-only). Paid, rejected,
+     * cancelled and failed requests need nothing more, and a town's cashout
+     * under that town's review is the town's.
+     */
+    private function bansudActionCount(): int
+    {
+        $townsWithOffice = app(\App\Services\OfficeAlertService::class)->townsWithOwnOffice();
+
+        $toPay = RiderPayout::where('status', RiderPayout::STATUS_APPROVED)->count();
+        $toReview = RiderPayout::whereIn('status', [RiderPayout::STATUS_PENDING, RiderPayout::STATUS_UNDER_REVIEW])
+            ->whereHas('rider', fn ($r) => $r->whereNull('municipality_id')->orWhereNotIn('municipality_id', $townsWithOffice))
+            ->count();
+        $compensation = \App\Models\RiderCompensationPayout::whereNull('rider_payout_id')
+            ->whereIn('status', \App\Models\RiderCompensationPayout::LIVE_STATUSES)
+            ->count();
+
+        return $toPay + $toReview + $compensation;
     }
 
     /**
@@ -350,7 +377,10 @@ class AdminPayoutController extends Controller
             'amount' => $validated['amount'],
             'recipient_number' => $validated['recipient_number'],
             'recipient_name' => $validated['recipient_name'],
-            'paid_at' => $validated['paid_at'],
+            // The GCash transfer time as sent: a time with an offset (the office's
+            // screens send one) is converted to the app's timezone; a plain time is
+            // read in the app's timezone, as before.
+            'paid_at' => Carbon::parse($validated['paid_at'])->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s'),
             'proof' => $request->file('proof'),
         ]), 'Payment confirmed.');
     }
@@ -450,11 +480,26 @@ class AdminPayoutController extends Controller
             ])->values();
         $paidNumbers = $earlier->where('status', RiderPayout::STATUS_PAID)->pluck('paid_recipient_number')->filter()->unique();
 
-        // D. Financial verification.
-        $paidBefore = round((float) $earlier->where('status', RiderPayout::STATUS_PAID)->sum('paid_amount'), 2);
-        $otherOpen = round((float) $earlier->whereIn('status', RiderPayout::LIVE_STATUSES)->sum('amount'), 2);
+        // D. Financial verification, from the payout records, in whole centavos
+        // so the sums cannot drift. This request counts by its own status: the
+        // amount transferred once paid (a transfer must equal the approved
+        // amount, so there is no partial payment), the amount asked while
+        // still open, and nothing once released (rejected, cancelled, failed).
+        $cents = fn ($v) => (int) round((float) $v * 100);
+        $paidBefore = $earlier->where('status', RiderPayout::STATUS_PAID)->sum(fn ($p) => $cents($p->paid_amount)) / 100;
+        $otherOpen = $earlier->whereIn('status', RiderPayout::LIVE_STATUSES)->sum(fn ($p) => $cents($p->amount)) / 100;
         $lifetimeOnline = app(\App\Services\RiderEarningLedger::class)->riderTotals((int) $payout->rider_id)['earned'];
-        $thisAmount = $payout->status === RiderPayout::STATUS_PAID ? 0.0 : (float) $payout->amount;
+        $thisState = match (true) {
+            $payout->status === RiderPayout::STATUS_PAID => 'paid',
+            in_array($payout->status, RiderPayout::LIVE_STATUSES, true) => 'open',
+            default => 'released',
+        };
+        $thisAmount = match ($thisState) {
+            'paid' => $cents($payout->paid_amount) / 100,
+            'open' => $cents($payout->amount) / 100,
+            default => 0.0,
+        };
+        $remaining = ($cents($lifetimeOnline) - $cents($paidBefore) - $cents($otherOpen) - $cents($thisAmount)) / 100;
         $customerPaid = round((float) collect($items)->sum(fn ($i) => (float) ($i['customer_paid'] ?? 0)), 2);
         $gateway = round((float) collect($items)->sum(fn ($i) => (float) ($i['gateway_amount'] ?? 0)), 2);
         $earningsTotal = round((float) collect($items)->sum('amount'), 2);
@@ -487,12 +532,14 @@ class AdminPayoutController extends Controller
                 'paid_out_before' => $paidBefore,
                 'other_open_requests' => $otherOpen,
                 'lifetime_online_earnings' => $lifetimeOnline,
-                'remaining_unpaid' => round($lifetimeOnline - $paidBefore - $otherOpen - $thisAmount, 2),
+                'this_request' => $thisAmount,
+                'this_request_state' => $thisState,
+                'remaining_unpaid' => $remaining,
                 'checks' => [
                     ['key' => 'gateway_matches', 'label' => 'Provider-confirmed amounts equal what the customers were charged', 'ok' => $customerPaid > 0 && abs($gateway - $customerPaid) < 0.01],
                     ['key' => 'earnings_within_payments', 'label' => 'Earnings are less than the payments they come from', 'ok' => $earningsTotal > 0 && $earningsTotal < $gateway],
                     ['key' => 'request_matches_earnings', 'label' => 'Request amount equals its earnings', 'ok' => abs($earningsTotal - (float) $payout->amount) < 0.01],
-                    ['key' => 'within_lifetime', 'label' => 'Paid out before + this request do not exceed lifetime online earnings', 'ok' => round($paidBefore + $otherOpen + $thisAmount, 2) <= $lifetimeOnline],
+                    ['key' => 'within_lifetime', 'label' => 'Paid on other cashouts + open requests + this request do not exceed lifetime online earnings', 'ok' => $remaining >= 0],
                 ],
             ],
             'destination' => [

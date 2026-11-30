@@ -110,9 +110,10 @@ export default function MunicipalProfile() {
             )}
           </div>
         </div>
-        <div className="px-5 pb-5 -mt-10 flex flex-wrap items-end gap-4">
-          <div className="w-20 h-20 rounded-2xl border-4 border-white bg-[#E6F2EB] overflow-hidden flex items-center justify-center shadow-md">
-            {logoPreview ? <img src={logoPreview} alt="Office logo" className="w-full h-full object-cover" /> : <Landmark className="w-8 h-8 text-[#2E8B57]" />}
+        {/* relative + z-10: the cover above is positioned, so without this it paints over the logo. */}
+        <div className="relative z-10 px-5 pb-5 -mt-10 flex flex-wrap items-end gap-4">
+          <div className="w-20 h-20 shrink-0 rounded-2xl border-4 border-white bg-white overflow-hidden flex items-center justify-center shadow-md">
+            {logoPreview ? <img src={logoPreview} alt="Office logo" className="w-full h-full object-contain" /> : <Landmark className="w-8 h-8 text-[#2E8B57]" />}
           </div>
           <div className="flex gap-2 pb-1">
             <ImagePicker label="Change logo" dark onPick={(f) => { setLogo(f); setRemove((r) => ({ ...r, logo: false })) }} />
@@ -165,9 +166,16 @@ export default function MunicipalProfile() {
           </section>
           <section className={`${card} p-5`} aria-label="Signed in account">
             <h2 className="text-sm font-semibold text-[#1C2B22] mb-2">Signed-in account</h2>
-            <dl>
-              <DetailRow label="Name" value={data.account.name} />
-              <DetailRow label="Email" value={data.account.email} />
+            {/* Stacked, so a long email wraps whole instead of breaking mid-word beside its label. */}
+            <dl className="space-y-3 text-sm">
+              <div>
+                <dt className="text-[#66736B]">Name</dt>
+                <dd className="font-medium text-[#1C2B22] [overflow-wrap:anywhere]">{data.account.name}</dd>
+              </div>
+              <div>
+                <dt className="text-[#66736B]">Email</dt>
+                <dd className="font-medium text-[#1C2B22] [overflow-wrap:anywhere]">{data.account.email}</dd>
+              </div>
             </dl>
           </section>
         </div>
@@ -179,11 +187,14 @@ export default function MunicipalProfile() {
 function ImagePicker({ label, onPick, dark }: { label: string; onPick: (file: File) => void; dark?: boolean }) {
   return (
     <label
-      className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1 ${
-        dark ? 'bg-[#0F2E1D] text-white hover:bg-[#18402A]' : 'bg-white/90 text-[#1C2B22] hover:bg-white'
+      className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold inline-flex items-center ${
+        dark ? 'bg-[#0F2E1D] hover:bg-[#18402A]' : 'bg-white/90 hover:bg-white'
       }`}
     >
-      <ImagePlus className="w-3.5 h-3.5" /> {label}
+      {/* The colour sits on the span: the global `label { color }` rule in index.css is unlayered and beats utilities on the label itself. */}
+      <span className={`inline-flex items-center gap-1 ${dark ? 'text-white' : 'text-[#1C2B22]'}`}>
+        <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" /> {label}
+      </span>
       <input
         type="file"
         accept="image/png,image/jpeg,image/webp"

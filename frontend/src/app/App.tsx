@@ -792,6 +792,12 @@ export default function App() {
             <Route path="live/deliveries" element={<AdminLiveDeliveries />} />
             <Route path="live/sos" element={<AdminLiveSOS />} />
             <Route path="rider-cash" element={<AdminRiderCash />} />
+            {/* Plan Stage 4: own riders' cashouts (review and approve; Bansud pays). */}
+            <Route path="cashouts" element={<AdminRiderCashouts />} />
+            <Route path="cashouts/:id" element={<AdminCashoutInvestigation />} />
+            {/* Plan Stage 5: own inbox; Bansud's notices and this town's local notices. */}
+            <Route path="notifications" element={<AdminNotifications />} />
+            <Route path="system-notices" element={<AdminSystemNotices />} />
             <Route path="riders/:id/cash-reconciliation" element={<AdminRiderCashReconciliation />} />
           </Route>
 

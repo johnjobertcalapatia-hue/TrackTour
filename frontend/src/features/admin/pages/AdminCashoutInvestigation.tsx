@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { apiErrorMessage, get, openAuthenticatedDocument, post } from '@/shared/services/api'
 import { formatCurrency, formatDateTime } from '@/shared/utils'
+import { useOfficePortal } from '@/features/admin/office-portal'
 
 export type CashoutStatus = 'pending' | 'under_review' | 'approved' | 'paid' | 'rejected' | 'failed' | 'cancelled'
 
@@ -53,6 +54,14 @@ interface Item {
 interface Staff {
   id: number
   name: string
+  /** Plan Stage 4: "Gloria Tourism Office" approves, "Bansud Tourism Office" pays. */
+  office?: string | null
+}
+
+/** "Maria Santos (Gloria Tourism Office)", or "—". */
+function staffLabel(s: Staff | null | undefined): string {
+  if (!s) return '—'
+  return s.office ? `${s.name} (${s.office})` : s.name
 }
 
 /** GET /admin/payouts/{id} (AdminPayoutController::detail). */
@@ -82,6 +91,9 @@ export interface CashoutDetail {
     paid_out_before: number
     other_open_requests: number
     lifetime_online_earnings: number
+    /** This request's share: the amount transferred once paid, asked while open, 0 once released. */
+    this_request: number
+    this_request_state: 'paid' | 'open' | 'released'
     remaining_unpaid: number
     checks: Check[]
   }
@@ -202,10 +214,11 @@ function Tick({ ok, children }: { ok: boolean; children: ReactNode }) {
 
 /** Route /admin/cashouts/:id. */
 export default function AdminCashoutInvestigation() {
+  const portal = useOfficePortal()
   const { id } = useParams<{ id: string }>()
   return (
     <div className="space-y-4">
-      <Link to="/admin/cashouts" className="inline-flex items-center gap-1 text-sm font-semibold text-[#16803C] hover:underline">
+      <Link to={`${portal.route}/cashouts`} className="inline-flex items-center gap-1 text-sm font-semibold text-[#16803C] hover:underline">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" /> All cashout requests
       </Link>
       {id ? <CashoutInvestigation id={Number(id)} /> : null}
@@ -220,13 +233,14 @@ export default function AdminCashoutInvestigation() {
  * money cross-checks (D), and the decision — approval and payout kept apart (E).
  */
 export function CashoutInvestigation({ id }: { id: number }) {
+  const portal = useOfficePortal()
   const queryClient = useQueryClient()
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
 
   const { data: d, isLoading, isError } = useQuery({
     queryKey: ['admin-cashout', id],
-    queryFn: () => get<CashoutDetail>(`/admin/payouts/${id}`),
+    queryFn: () => get<CashoutDetail>(`${portal.api}/payouts/${id}`),
   })
 
   const done = (text: string) => {
@@ -314,7 +328,7 @@ export function CashoutInvestigation({ id }: { id: number }) {
                 <ActionButton
                   label="Start review"
                   hint="Holds the request while you investigate (the rider can no longer cancel)."
-                  onRun={() => post(`/admin/payouts/${d.id}/start-review`)}
+                  onRun={() => post(`${portal.api}/payouts/${d.id}/start-review`)}
                   onDone={() => done('Review started.')}
                   onError={(e) => failed(e, 'Could not start the review.')}
                 />
@@ -330,12 +344,14 @@ export function CashoutInvestigation({ id }: { id: number }) {
                   onError={failed}
                 />
               )}
-              {d.status === 'approved' && <PaymentForm detail={d} onDone={done} onError={failed} />}
+              {d.status === 'approved' && (portal.district
+                ? <PaymentForm detail={d} onDone={done} onError={failed} />
+                : <p role="status" className="rounded-lg bg-[#EFF6FF] px-3 py-2 text-sm text-[#1D4ED8]">Approved. Waiting for the Bansud Tourism Office to send the GCash payment.</p>)}
               <Outcome detail={d} onError={failed} />
               {(reviewable || d.status === 'approved') && (
                 <div className="flex flex-wrap gap-2">
                   <ReasonForm id={d.id} kind="reject" onDone={done} onError={failed} />
-                  {d.status === 'approved' && <ReasonForm id={d.id} kind="fail" onDone={done} onError={failed} />}
+                  {d.status === 'approved' && portal.district && <ReasonForm id={d.id} kind="fail" onDone={done} onError={failed} />}
                 </div>
               )}
             </div>
@@ -369,11 +385,12 @@ function Step({ label, done, active }: { label: string; done: boolean; active: b
 // ---------------- A. Rider identity ----------------
 
 function RiderIdentity({ detail: d, nameMismatch }: { detail: CashoutDetail; nameMismatch: boolean }) {
+  const portal = useOfficePortal()
   const history = d.gcash_history ?? []
   return (
     <div className={card} role="region" aria-label="Rider identity">
       <SectionTitle letter="A" title="Rider identity" icon={<User className="h-4 w-4" />} />
-      <Link to={`/admin/riders/${d.rider.id}`} className="font-semibold text-[#17201B] hover:underline">{d.rider.name ?? `Rider #${d.rider.id}`}</Link>
+      <Link to={`${portal.route}/riders/${d.rider.id}`} className="font-semibold text-[#17201B] hover:underline">{d.rider.name ?? `Rider #${d.rider.id}`}</Link>
       <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
         <dt className={dt}>Account</dt><dd className="capitalize">{d.rider.account_status ?? '—'}</dd>
         <dt className={dt}>Email</dt><dd className="break-all">{d.rider.email ?? '—'}{d.rider.email_verified === false ? <span className="text-[#B45309]"> (not verified)</span> : null}</dd>
@@ -496,9 +513,10 @@ function Breakdown({ detail: d, current, onSelect }: { detail: CashoutDetail; cu
 // ---------------- C. Original transaction investigation ----------------
 
 function OriginalRecordsPanel({ payoutId, earningId, reference }: { payoutId: number; earningId: number; reference: string | null }) {
+  const portal = useOfficePortal()
   const { data: r, isLoading, isError } = useQuery({
     queryKey: ['admin-cashout-earning', payoutId, earningId],
-    queryFn: () => get<OriginalRecords>(`/admin/payouts/${payoutId}/earnings/${earningId}`),
+    queryFn: () => get<OriginalRecords>(`${portal.api}/payouts/${payoutId}/earnings/${earningId}`),
   })
 
   return (
@@ -661,6 +679,12 @@ function Records({ title, icon, wide, children }: { title: string; icon: ReactNo
 
 // ---------------- D. Financial verification ----------------
 
+const THIS_REQUEST_LABEL: Record<'paid' | 'open' | 'released', string> = {
+  paid: 'This request (paid)',
+  open: 'This request (to be paid)',
+  released: 'This request (released, not paid)',
+}
+
 function FinancialVerification({ detail: d }: { detail: CashoutDetail }) {
   const f = d.financial!
   const rows: [string, number, string?][] = [
@@ -670,9 +694,9 @@ function FinancialVerification({ detail: d }: { detail: CashoutDetail }) {
   ]
   const ledger: [string, number][] = [
     ['Lifetime online earnings', f.lifetime_online_earnings],
-    ['Paid out before', f.paid_out_before],
+    ['Paid on other cashouts', f.paid_out_before],
     ['Other open requests', f.other_open_requests],
-    ['This request', d.status === 'paid' ? 0 : d.amount],
+    [THIS_REQUEST_LABEL[f.this_request_state], f.this_request],
   ]
   return (
     <div className={card} role="region" aria-label="Financial verification">
@@ -710,12 +734,13 @@ function FinancialVerification({ detail: d }: { detail: CashoutDetail }) {
 // ---------------- E. Decision ----------------
 
 function Outcome({ detail: d, onError }: { detail: CashoutDetail; onError: (e: unknown, f: string) => void }) {
+  const portal = useOfficePortal()
   if (!d.review.rejection_reason && !d.failure && !d.payment && !d.review.approved_by) return null
   return (
     <div className="space-y-2 text-sm">
       {d.review.approved_by && !d.payment && (
         <p className="rounded-lg bg-[#EAF6ED] px-3 py-2 text-xs text-[#166534]">
-          Approved by {d.review.approved_by.name} · {when(d.review.approved_at)}{d.review.note ? ` — "${d.review.note}"` : ''}
+          Approved by {staffLabel(d.review.approved_by)} · {when(d.review.approved_at)}{d.review.note ? ` — "${d.review.note}"` : ''}
         </p>
       )}
       {d.review.rejection_reason && <p className="rounded-lg bg-[#FEF2F2] px-3 py-2 text-[#B91C1C]">Rejected: {d.review.rejection_reason}</p>}
@@ -732,13 +757,13 @@ function Outcome({ detail: d, onError }: { detail: CashoutDetail; onError: (e: u
             <dt className={dt}>Amount</dt><dd>{formatCurrency(d.payment.amount)}</dd>
             <dt className={dt}>Recipient</dt><dd>{d.payment.recipient_number} · {d.payment.recipient_name}</dd>
             <dt className={dt}>Paid</dt><dd>{when(d.payment.paid_at)}</dd>
-            <dt className={dt}>Approved by</dt><dd>{d.review.approved_by?.name ?? '—'}</dd>
-            <dt className={dt}>Paid by</dt><dd>{d.payment.paid_by?.name ?? '—'}</dd>
+            <dt className={dt}>Approved by</dt><dd>{staffLabel(d.review.approved_by)}</dd>
+            <dt className={dt}>Paid by</dt><dd>{staffLabel(d.payment.paid_by)}</dd>
           </dl>
           {d.payment.has_proof && (
             <button
               type="button"
-              onClick={() => openAuthenticatedDocument(`/admin/payouts/${d.id}/proof`).catch((e) => onError(e, 'Could not open the proof.'))}
+              onClick={() => openAuthenticatedDocument(`${portal.api}/payouts/${d.id}/proof`).catch((e) => onError(e, 'Could not open the proof.'))}
               className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#16803C] hover:underline"
             >
               <FileImage className="h-3.5 w-3.5" aria-hidden="true" /> View transfer proof
@@ -770,8 +795,9 @@ const VALIDATION_STYLE: Record<'pass' | 'flag' | 'block', { label: string; tone:
 
 /** Stage 6: the cashout's latest validation against the permanent earnings ledger. */
 function LedgerValidation({ detail: d, onDone, onError }: { detail: CashoutDetail; onDone: (t: string) => void; onError: (e: unknown, f: string) => void }) {
+  const portal = useOfficePortal()
   const recheck = useMutation({
-    mutationFn: () => post(`/admin/payouts/${d.id}/validate`),
+    mutationFn: () => post(`${portal.api}/payouts/${d.id}/validate`),
     onSuccess: () => onDone('Checked again against the earnings ledger.'),
     onError: (e) => onError(e, 'Could not validate the request.'),
   })
@@ -816,10 +842,11 @@ function LedgerValidation({ detail: d, onDone, onError }: { detail: CashoutDetai
 }
 
 function ApproveForm({ id, disabled, flagged = false, noteMin = 10, onDone, onError }: { id: number; disabled: boolean; flagged?: boolean; noteMin?: number; onDone: (t: string) => void; onError: (e: unknown, f: string) => void }) {
+  const portal = useOfficePortal()
   const [password, setPassword] = useState('')
   const [note, setNote] = useState('')
   const m = useMutation({
-    mutationFn: () => post(`/admin/payouts/${id}/approve`, { password, note: note.trim() || undefined }),
+    mutationFn: () => post(`${portal.api}/payouts/${id}/approve`, { password, note: note.trim() || undefined }),
     onSuccess: () => {
       setPassword('')
       onDone('Approved. Send the GCash transfer, then confirm the payment.')
@@ -892,7 +919,10 @@ function PaymentForm({ detail, onDone, onError }: { detail: CashoutDetail; onDon
       body.append('amount', amount)
       body.append('recipient_number', number.trim())
       body.append('recipient_name', name.trim())
-      body.append('paid_at', paidAt.replace('T', ' ') + ':00')
+      // The office's local time as an exact instant (UTC, with "Z"): the server
+      // runs in UTC, so a time without a zone would read 8 hours late in the
+      // Philippines and be refused as "in the future".
+      body.append('paid_at', new Date(paidAt).toISOString())
       if (proof) body.append('proof', proof)
       body.append('password', password)
       return post(`/admin/payouts/${detail.id}/mark-paid`, body)
@@ -930,12 +960,13 @@ function PaymentForm({ detail, onDone, onError }: { detail: CashoutDetail; onDon
 }
 
 function ReasonForm({ id, kind, onDone, onError }: { id: number; kind: 'reject' | 'fail'; onDone: (t: string) => void; onError: (e: unknown, f: string) => void }) {
+  const portal = useOfficePortal()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [password, setPassword] = useState('')
   const reject = kind === 'reject'
   const m = useMutation({
-    mutationFn: () => post(`/admin/payouts/${id}/${reject ? 'reject' : 'mark-failed'}`, reject ? { reason } : { reason, password }),
+    mutationFn: () => post(`${portal.api}/payouts/${id}/${reject ? 'reject' : 'mark-failed'}`, reject ? { reason } : { reason, password }),
     onSuccess: () => onDone(reject ? 'Rejected. The earnings returned to the rider.' : 'Marked failed. The earnings returned to the rider.'),
     onError: (e) => onError(e, reject ? 'Could not reject.' : 'Could not mark it failed.'),
   })

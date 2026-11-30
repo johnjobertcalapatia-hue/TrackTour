@@ -966,6 +966,8 @@ Route::middleware('token.only')->group(function () {
 
         // Notifications
         Route::get('/notifications', [AdminNotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [AdminNotificationController::class, 'unreadCount']);
+        Route::post('/notifications/{id}/read', [AdminNotificationController::class, 'markRead'])->whereNumber('id');
         Route::post('/notifications/mark-all-read', [AdminNotificationController::class, 'markAllRead']);
 
         // System maintenance notices (sent to business owners, riders, tourists or everyone)
@@ -1113,6 +1115,17 @@ Route::middleware('token.only')->group(function () {
         Route::post('/payouts/{payout}/reject', [AdminPayoutController::class, 'reject']);
         Route::get('/payouts/{payout}/proof', [AdminPayoutController::class, 'proof']);
         Route::get('/payouts/{payout}/earnings/{earning}', [AdminPayoutController::class, 'investigate']);
+
+        // Notifications and notices (Municipal Office plan Stage 5, decision D4): the
+        // officer's own inbox; Bansud's notices plus this town's local notices, sent to
+        // its own business owners, staff and riders.
+        Route::get('/notifications', [AdminNotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [AdminNotificationController::class, 'unreadCount']);
+        Route::post('/notifications/{id}/read', [AdminNotificationController::class, 'markRead'])->whereNumber('id');
+        Route::post('/notifications/mark-all-read', [AdminNotificationController::class, 'markAllRead']);
+        Route::get('/system-notices', [\App\Http\Controllers\Admin\AdminSystemNoticeController::class, 'index']);
+        Route::post('/system-notices', [\App\Http\Controllers\Admin\AdminSystemNoticeController::class, 'store'])->middleware('throttle:10,1');
+        Route::post('/system-notices/{notice}/cancel', [\App\Http\Controllers\Admin\AdminSystemNoticeController::class, 'cancel'])->whereNumber('notice');
 
         Route::get('/cash-advances', [AdminPurchasingCashController::class, 'advanceOverview']);
         Route::post('/riders/{rider}/cash-fund/advances', [AdminPurchasingCashController::class, 'recordAdvance']);

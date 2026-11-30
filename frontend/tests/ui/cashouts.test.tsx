@@ -9,6 +9,7 @@ vi.mock('@/shared/services/api', () => ({ ...api, apiErrorMessage: (_e: unknown,
 import { RiderCashoutCard } from '@/features/rider/components/RiderCashoutCard'
 import AdminRiderCashouts from '@/features/admin/pages/AdminRiderCashouts'
 import { CashoutInvestigation, type CashoutDetail, type OriginalRecords } from '@/features/admin/pages/AdminCashoutInvestigation'
+import { MUNICIPAL_PORTAL, OfficePortalProvider } from '@/features/admin/office-portal'
 
 const wrap = (ui: React.ReactNode) =>
   render(
@@ -99,6 +100,8 @@ const detail = (over: Partial<CashoutDetail> = {}): CashoutDetail => ({
     paid_out_before: 40,
     other_open_requests: 0,
     lifetime_online_earnings: 140,
+    this_request: 100,
+    this_request_state: 'open',
     remaining_unpaid: 0,
     checks: [
       { key: 'gateway_matches', label: 'Provider-confirmed amounts equal what the customers were charged', ok: true },
@@ -339,6 +342,11 @@ describe('Tourism Office cashout investigation', () => {
     expect(form.get('recipient_number')).toBe('09171234567')
     expect(form.get('password')).toBe('StaffB-pass1')
     expect(form.get('proof')).toBeInstanceOf(File)
+    // The date sent is an exact instant in UTC ("…Z"), never local wall time
+    // without a zone (which a UTC server reads as hours in the future).
+    const paidAt = String(form.get('paid_at'))
+    expect(paidAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    expect(Math.abs(Date.parse(paidAt) - Date.now())).toBeLessThan(2 * 60_000)
   })
 
   it('E: paid — shows the payment record and the proof', async () => {
@@ -356,6 +364,28 @@ describe('Tourism Office cashout investigation', () => {
     fireEvent.click(record.getByRole('button', { name: /View transfer proof/ }))
     expect(api.openAuthenticatedDocument).toHaveBeenCalledWith('/admin/payouts/7/proof')
     expect(screen.queryByRole('form', { name: 'Confirm GCash payment' })).toBeNull()
+
+    // D: the server's figures are shown as sent.
+    const financial = within(screen.getByRole('region', { name: 'Financial verification' }))
+    expect(financial.getByText('Paid on other cashouts').nextSibling).toHaveTextContent('₱40.00')
+    expect(financial.getByTestId('remaining-unpaid')).toHaveTextContent('₱0.00')
+  })
+
+  it('D: labels this request by its state and shows the server figures', async () => {
+    const base = detail().financial!
+    mockAdmin(detail({ status: 'paid', financial: { ...base, this_request: 100, this_request_state: 'paid' } }))
+    wrap(<CashoutInvestigation id={7} />)
+    const financial = within(await screen.findByRole('region', { name: 'Financial verification' }))
+    expect(financial.getByText('This request (paid)').nextSibling).toHaveTextContent('₱100.00')
+  })
+
+  it('D: a released request shows ₱0 and says it was not paid', async () => {
+    const base = detail().financial!
+    mockAdmin(detail({ status: 'rejected', financial: { ...base, this_request: 0, this_request_state: 'released', remaining_unpaid: 100 } }))
+    wrap(<CashoutInvestigation id={7} />)
+    const financial = within(await screen.findByRole('region', { name: 'Financial verification' }))
+    expect(financial.getByText('This request (released, not paid)').nextSibling).toHaveTextContent('₱0.00')
+    expect(financial.getByTestId('remaining-unpaid')).toHaveTextContent('₱100.00')
   })
 
   // ---- Stage 6: ledger validation ----
@@ -402,5 +432,55 @@ describe('Tourism Office cashout investigation', () => {
     const approve = within(screen.getByRole('form', { name: 'Approve cashout' }))
     fireEvent.change(approve.getByLabelText('Approver password'), { target: { value: 'StaffA-pass1' } })
     expect(approve.getByRole('button', { name: 'Approve cashout' })).toBeEnabled()
+  })
+})
+
+describe('Municipal Tourism Office cashouts (plan Stage 4)', () => {
+  const asTown = (ui: React.ReactNode) => <OfficePortalProvider value={MUNICIPAL_PORTAL}>{ui}</OfficePortalProvider>
+  const mockTown = (d: CashoutDetail) =>
+    api.get.mockImplementation((url: string) => {
+      if (url === '/municipal/payouts/summary') return Promise.resolve(summary)
+      if (url === '/municipal/payouts') {
+        return Promise.resolve({ data: [{ id: 7, payout_number: d.payout_number, status: d.status, amount: d.amount, rider: { id: 8, name: 'Aldrin Robledo', municipality: 'Gloria' }, destination_gcash_number: '0917•••567', items_count: 2, requested_at: d.requested_at }] })
+      }
+      if (url.startsWith('/municipal/payouts/7/earnings/')) return Promise.resolve(foodRecords)
+      return Promise.resolve(d)
+    })
+
+  beforeEach(() => {
+    api.get.mockReset()
+    api.post.mockReset()
+    api.post.mockResolvedValue({})
+  })
+
+  it('lists only from /municipal, says Bansud pays, and has no compensation queue', async () => {
+    mockTown(detail())
+    wrap(asTown(<AdminRiderCashouts />))
+
+    await waitFor(() => expect(screen.getByTestId('tile-approved')).toHaveTextContent('for Bansud to send'))
+    expect(screen.getByText(/The Bansud Tourism Office sends the GCash payment/)).toBeInTheDocument()
+    expect(api.get).toHaveBeenCalledWith('/municipal/payouts', { params: { status: 'pending' } })
+    expect(api.get.mock.calls.some(([url]) => String(url).startsWith('/admin'))).toBe(false)
+  })
+
+  it('approves on /municipal', async () => {
+    mockTown(detail({ status: 'under_review' }))
+    wrap(asTown(<CashoutInvestigation id={7} />))
+
+    const approve = within(await screen.findByRole('form', { name: 'Approve cashout' }))
+    fireEvent.change(approve.getByLabelText(/password/i), { target: { value: 'Gloria-pass1' } })
+    fireEvent.click(approve.getByRole('button', { name: 'Approve cashout' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/municipal/payouts/7/approve', expect.objectContaining({ password: 'Gloria-pass1' })))
+  })
+
+  it('approved: no payment form or "transfer failed" — it waits for Bansud, and names the approving office', async () => {
+    mockTown(detail({ status: 'approved', review: { started_by: null, started_at: null, approved_by: { id: 3, name: 'Maria Santos', office: 'Gloria Tourism Office' }, approved_at: '2026-11-11T03:30:00Z', note: null, rejection_reason: null } }))
+    wrap(asTown(<CashoutInvestigation id={7} />))
+
+    expect(await screen.findByText('Approved. Waiting for the Bansud Tourism Office to send the GCash payment.')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Confirm GCash payment' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Transfer failed/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /Reject/ })).toBeInTheDocument()
+    expect(screen.getByText(/Approved by Maria Santos \(Gloria Tourism Office\)/)).toBeInTheDocument()
   })
 })

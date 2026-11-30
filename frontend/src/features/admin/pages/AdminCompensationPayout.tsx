@@ -23,6 +23,7 @@ export default function AdminCompensationPayout() {
     setNotice({ type: 'success', text })
     void queryClient.invalidateQueries({ queryKey: ['admin-compensation-payout', id] })
     void queryClient.invalidateQueries({ queryKey: ['admin-compensation-payouts'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-cashouts-summary'] })
   }
   const failed = (e: unknown, f: string) => setNotice({ type: 'error', text: apiErrorMessage(e, f) })
 
@@ -133,7 +134,10 @@ function PayForm({ payout, onDone, onError }: { payout: CompensationPayout; onDo
       body.append('amount', amount)
       body.append('recipient_number', number.trim())
       body.append('recipient_name', name.trim())
-      body.append('paid_at', paidAt.replace('T', ' ') + ':00')
+      // The office's local time as an exact instant (UTC, with "Z"): the server
+      // runs in UTC, so a time without a zone would read 8 hours late in the
+      // Philippines and be refused as "in the future".
+      body.append('paid_at', new Date(paidAt).toISOString())
       if (proof) body.append('proof', proof)
       body.append('password', password)
       return post(`/admin/compensation-payouts/${payout.id}/mark-paid`, body)

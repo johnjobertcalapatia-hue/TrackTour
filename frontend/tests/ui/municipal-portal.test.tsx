@@ -128,6 +128,9 @@ describe('municipal tourism office portal', () => {
     expect(within(nav).getByRole('link', { name: /Live Map/ })).toHaveAttribute('href', '/municipal/live/map')
     expect(within(nav).getByRole('link', { name: /Rider Cash/ })).toHaveAttribute('href', '/municipal/rider-cash')
     expect(within(nav).getByRole('link', { name: /SOS Alerts/ })).toHaveAttribute('href', '/municipal/live/sos')
+    expect(within(nav).getByRole('link', { name: /Cashouts/ })).toHaveAttribute('href', '/municipal/cashouts')
+    expect(within(nav).getByRole('link', { name: /Notifications/ })).toHaveAttribute('href', '/municipal/notifications')
+    expect(within(nav).getByRole('link', { name: /System Notices/ })).toHaveAttribute('href', '/municipal/system-notices')
     // Municipal Office plan Stages 1–2: the same group headings, in order, as the Bansud sidebar.
     const headings = within(nav).getAllByText(/^(Overview|Live operations|Tourism management|Tourism content|Financial management|Records & analytics|System)$/).map((el) => el.textContent)
     expect(headings).toEqual(['Overview', 'Live operations', 'Tourism management', 'Tourism content', 'Financial management', 'Records & analytics', 'System'])
@@ -135,6 +138,23 @@ describe('municipal tourism office portal', () => {
     expect(within(nav).queryByRole('link', { name: /Landing|Municipalities/ })).not.toBeInTheDocument()
     await waitFor(() => expect(within(nav).getByLabelText('4 waiting')).toBeInTheDocument()) // 3 docs + 1 rider
     expect(screen.getAllByText('Gloria Tourism Office').length).toBeGreaterThan(0)
+  })
+
+  it('badges Notifications with the office unread count', async () => {
+    api.get.mockImplementation((url: string) =>
+      Promise.resolve(url === '/municipal/profile' ? profile : url === '/municipal/notifications/unread-count' ? { count: 3 } : dashboard),
+    )
+    renderPage(
+      <Routes>
+        <Route path="/municipal" element={<MunicipalLayout />}>
+          <Route path="dashboard" element={<p>content</p>} />
+        </Route>
+      </Routes>,
+      '/municipal/dashboard',
+    )
+    const nav = await screen.findByRole('navigation', { name: 'Municipal navigation' })
+    expect(await within(within(nav).getByRole('link', { name: /Notifications/ })).findByLabelText('3 unread')).toHaveTextContent('3')
+    expect(api.get).toHaveBeenCalledWith('/municipal/notifications/unread-count')
   })
 
   it('uses the Bansud dashboard design with figures for this municipality only', async () => {

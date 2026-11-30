@@ -15,6 +15,8 @@ class SystemNotice extends Model
     public const AUDIENCE_ROLES = [
         'business_owners' => [User::ROLE_BUSINESS_OWNER, 'staff'],
         'riders' => [User::ROLE_RIDER],
+        // Plan Stage 5: business owners, their staff and riders together.
+        'partners' => [User::ROLE_BUSINESS_OWNER, 'staff', User::ROLE_RIDER],
         'tourists' => [User::ROLE_TOURIST],
         'everyone' => [User::ROLE_TOURIST, User::ROLE_BUSINESS_OWNER, 'staff', User::ROLE_RIDER, User::ROLE_TOURISM_OFFICE],
     ];
@@ -22,12 +24,19 @@ class SystemNotice extends Model
     public const AUDIENCE_LABELS = [
         'business_owners' => 'Business owners',
         'riders' => 'Riders',
+        'partners' => 'Business owners, staff & riders',
         'tourists' => 'Tourists',
         'everyone' => 'Everyone',
     ];
 
+    /**
+     * What a municipal Tourism Office may publish (decision D4): its own
+     * business owners, staff and riders. Tourist news stays in Announcements.
+     */
+    public const LOCAL_AUDIENCES = ['business_owners', 'riders', 'partners'];
+
     protected $fillable = [
-        'title', 'message', 'audience', 'starts_at', 'ends_at',
+        'title', 'message', 'audience', 'municipality_id', 'starts_at', 'ends_at',
         'recipients_count', 'created_by', 'cancelled_at', 'cancelled_by',
     ];
 
@@ -44,6 +53,17 @@ class SystemNotice extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /** The municipal Tourism Office that published a local notice (null: Bansud, network-wide). */
+    public function municipality(): BelongsTo
+    {
+        return $this->belongsTo(Municipality::class);
+    }
+
+    public function isLocal(): bool
+    {
+        return $this->municipality_id !== null;
     }
 
     /** Audiences that include this role. */
@@ -78,6 +98,8 @@ class SystemNotice extends Model
             'message' => $this->message,
             'audience' => $this->audience,
             'audience_label' => self::AUDIENCE_LABELS[$this->audience] ?? $this->audience,
+            // Plan Stage 5: who published it — null for a Bansud network notice.
+            'municipality' => $this->municipality_id ? ['id' => $this->municipality_id, 'name' => $this->municipality?->name] : null,
             'starts_at' => $this->starts_at?->toISOString(),
             'ends_at' => $this->ends_at?->toISOString(),
             'status' => $this->status(),

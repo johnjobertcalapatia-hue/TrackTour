@@ -132,7 +132,8 @@ class RiderOnboardingService
 
     public function __construct(
         private AccountModerationService $moderation,
-        private MunicipalScopeService $scope
+        private MunicipalScopeService $scope,
+        private OfficeAlertService $alerts
     ) {}
 
     // ------------------------------------------------------------------
@@ -186,6 +187,7 @@ class RiderOnboardingService
         });
 
         // Training is scheduled only after the requirements are verified.
+        $this->alerts->riderApplication($rider, $detail);
         $this->notify($rider, 'Requirements received', 'The Tourism Office is reviewing your requirements. Your training will be scheduled once they are verified.');
 
         return $detail->fresh();

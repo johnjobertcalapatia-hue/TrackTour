@@ -14,6 +14,7 @@ use App\Models\BusinessDocument;
 use App\Models\BusinessMedia;
 use App\Models\Municipality;
 use App\Services\BusinessService;
+use App\Services\OfficeAlertService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -21,7 +22,8 @@ use Illuminate\Support\Facades\Storage;
 class BusinessOwnerBusinessManageController extends Controller
 {
     public function __construct(
-        private BusinessService $businessService
+        private BusinessService $businessService,
+        private OfficeAlertService $alerts
     ) {}
 
     public function store(StoreBusinessRequest $request): JsonResponse
@@ -116,6 +118,9 @@ class BusinessOwnerBusinessManageController extends Controller
                 ]);
             }
         }
+
+        // The business's Tourism Office is told a new application came in.
+        $this->alerts->businessApplication($business, 'registered');
 
         return $this->createdResponse($business->fresh()->load('category', 'municipality', 'barangay'), 'Business created successfully.');
     }
@@ -275,6 +280,7 @@ class BusinessOwnerBusinessManageController extends Controller
                 'status' => 'pending',
                 'remarks' => 'Business details were updated by owner. Re-submitted for admin approval.',
             ]);
+            $this->alerts->businessApplication($business, 'changed');
         }
 
         return $this->successResponse(
@@ -754,6 +760,7 @@ class BusinessOwnerBusinessManageController extends Controller
             'status' => 'pending',
             'remarks' => 'Business submitted for review by owner.',
         ]);
+        $this->alerts->businessApplication($business, 'submitted');
 
         return $this->successResponse(
             BusinessResource::make($business->fresh()),

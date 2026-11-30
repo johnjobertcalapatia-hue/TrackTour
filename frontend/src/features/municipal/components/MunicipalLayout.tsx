@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Activity, Bike, CalendarDays, CircleAlert, ClipboardCheck, FileBarChart, FileCheck2, LayoutDashboard, Landmark, LogOut, Map, MapPin, Megaphone, Menu, Package, Settings, Store, UserCheck, Users, Wallet, X,
+  Activity, Bell, Bike, CalendarDays, CircleAlert, ClipboardCheck, HandCoins, FileBarChart, FileCheck2, LayoutDashboard, Landmark, LogOut, Map, MapPin, Megaphone, Menu, Package, Settings, Store, UserCheck, Users, Wallet, Wrench, X,
   type LucideIcon,
   Percent,
 } from 'lucide-react'
@@ -13,6 +13,7 @@ import { MUNICIPAL_API, type MunicipalDashboardData, type MunicipalProfile } fro
 import { POPPINS } from '@/features/municipal/theme'
 import { MUNICIPAL_PORTAL, OfficePortalProvider } from '@/features/admin/office-portal'
 import AdminSosAlarm, { useSosSummary } from '@/features/admin/components/AdminSosAlarm'
+import { useOfficeUnreadCount } from '@/features/admin/hooks/use-office-unread'
 
 interface NavEntry {
   to: string
@@ -21,6 +22,8 @@ interface NavEntry {
   badge?: number
   /** Red badge (SOS) instead of the gold "waiting" badge. */
   alert?: boolean
+  /** Screen-reader word after the number (default "waiting"). */
+  badgeLabel?: string
 }
 
 /**
@@ -54,6 +57,12 @@ export default function MunicipalLayout() {
 
   // The layout sits outside its own portal provider, so it names the portal.
   const { data: sos } = useSosSummary(MUNICIPAL_PORTAL)
+  const { data: cashouts } = useQuery({
+    queryKey: ['admin-cashouts-summary', MUNICIPAL_PORTAL.api],
+    queryFn: () => get<{ pending_count: number; under_review_count: number }>(`${MUNICIPAL_PORTAL.api}/payouts/summary`),
+    staleTime: 60_000,
+  })
+  const { data: unread } = useOfficeUnreadCount(MUNICIPAL_PORTAL)
   const stats = dashboard?.stats
   const documentsWaiting = stats ? stats.documents.business_pending + stats.documents.riders_pending : undefined
   // Municipal Office plan Stage 1: the same groups, in the same order, as the Bansud
@@ -77,6 +86,8 @@ export default function MunicipalLayout() {
         { to: '/municipal/business-owners', label: 'Business Owners', icon: Users, badge: stats?.business_owners.pending },
         { to: '/municipal/riders', label: 'Riders', icon: Bike, badge: stats?.riders.pending },
         { to: '/municipal/onboarding', label: 'Rider Onboarding', icon: ClipboardCheck },
+        // Plan Stage 4 (D2): approve own riders' cashouts; Bansud sends the payment.
+        { to: '/municipal/cashouts', label: 'Cashouts', icon: HandCoins, badge: cashouts ? cashouts.pending_count + cashouts.under_review_count : undefined },
         { to: '/municipal/tourists', label: 'Tourists', icon: UserCheck },
       ],
     },
@@ -96,9 +107,18 @@ export default function MunicipalLayout() {
         { to: '/municipal/reports', label: 'Reports', icon: FileBarChart },
         { to: '/municipal/documents', label: 'Documents', icon: FileCheck2, badge: documentsWaiting },
         { to: '/municipal/activity-logs', label: 'Activity Logs', icon: Activity },
+        // Plan Stage 5: the officer's own inbox.
+        { to: '/municipal/notifications', label: 'Notifications', icon: Bell, badge: unread, badgeLabel: 'unread' },
       ],
     },
-    { label: 'System', items: [{ to: '/municipal/profile', label: 'Office Profile', icon: Settings }] },
+    {
+      label: 'System',
+      items: [
+        { to: '/municipal/profile', label: 'Office Profile', icon: Settings },
+        // Plan Stage 5 (D4): Bansud's notices, and local notices to this town's partners.
+        { to: '/municipal/system-notices', label: 'System Notices', icon: Wrench },
+      ],
+    },
   ]
 
   const municipalityName = profile?.municipality.name ?? dashboard?.municipality.name ?? 'Municipality'
@@ -161,7 +181,7 @@ export default function MunicipalLayout() {
                               'min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center',
                               item.alert ? 'bg-red-600 text-white animate-pulse' : 'bg-[#FFD700] text-[#5C4A00]'
                             )}
-                            aria-label={item.alert ? `${item.badge} active SOS` : `${item.badge} waiting`}
+                            aria-label={item.alert ? `${item.badge} active SOS` : `${item.badge} ${item.badgeLabel ?? 'waiting'}`}
                           >
                             {item.badge}
                           </span>

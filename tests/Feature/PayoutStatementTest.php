@@ -258,7 +258,10 @@ class PayoutStatementTest extends TestCase
         $as->postJson("/api/admin/compensation-payouts/{$cp->id}/approve", ['password' => 'wrong'])->assertStatus(422);
         $as->postJson("/api/admin/compensation-payouts/{$cp->id}/approve", ['password' => 'StaffA-pass1'])->assertOk()->assertJsonPath('data.status', 'approved');
         $as->post("/api/admin/compensation-payouts/{$cp->id}/mark-paid", $this->evidence(40, 'StaffA-pass1', 'CPREF-1'), ['Accept' => 'application/json'])->assertStatus(409);
-        $as->post("/api/admin/compensation-payouts/{$cp->id}/mark-paid", $this->evidence(50, 'StaffA-pass1', 'CPREF-1'), ['Accept' => 'application/json'])->assertOk()->assertJsonPath('data.status', 'paid');
+        // The screen sends the transfer time as UTC with "Z": stored as that instant.
+        $sentAt = now()->subMinutes(3)->startOfSecond();
+        $as->post("/api/admin/compensation-payouts/{$cp->id}/mark-paid", ['paid_at' => $sentAt->copy()->utc()->format('Y-m-d\TH:i:s.v\Z')] + $this->evidence(50, 'StaffA-pass1', 'CPREF-1'), ['Accept' => 'application/json'])->assertOk()->assertJsonPath('data.status', 'paid');
+        $this->assertSame($sentAt->utc()->format('Y-m-d H:i:s'), $cp->fresh()->paid_at->utc()->format('Y-m-d H:i:s'));
         $as->post("/api/admin/compensation-payouts/{$cp->id}/mark-paid", $this->evidence(50, 'StaffA-pass1', 'CPREF-1'), ['Accept' => 'application/json'])->assertOk(); // repeat-safe
         $this->assertSame('paid', $comp->fresh()->status);
         $this->assertEquals(50.0, $this->compPaid($comp));

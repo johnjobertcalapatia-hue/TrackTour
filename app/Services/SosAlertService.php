@@ -24,6 +24,8 @@ use Illuminate\Support\Str;
  */
 class SosAlertService
 {
+    public function __construct(private OfficeAlertService $alerts) {}
+
     /** A trip with a rider bound to it that has not ended. */
     public const ACTIVE_TRIP = ['assigned', 'en_route_pickup', 'arrived_pickup', 'picked_up', 'in_transit', 'arrived_destination'];
 
@@ -231,7 +233,7 @@ class SosAlertService
 
     public function acknowledge(User $admin, int $id, ?int $municipalityId = null): SosAlert
     {
-        return $this->transition($id, $municipalityId, function (SosAlert $a) use ($admin) {
+        return $this->transition($admin, 'acknowledged', $id, $municipalityId, function (SosAlert $a) use ($admin) {
             if ($a->status !== SosAlert::STATUS_PENDING) {
                 return false; // already acknowledged or further: nothing to do
             }
@@ -243,7 +245,7 @@ class SosAlertService
 
     public function respond(User $admin, int $id, string $responder, ?string $note, ?int $municipalityId = null): SosAlert
     {
-        return $this->transition($id, $municipalityId, function (SosAlert $a) use ($admin, $responder, $note) {
+        return $this->transition($admin, 'sent help for', $id, $municipalityId, function (SosAlert $a) use ($admin, $responder, $note) {
             $a->fill([
                 'status' => SosAlert::STATUS_RESPONDING,
                 'acknowledged_at' => $a->acknowledged_at ?? now(),
@@ -264,7 +266,7 @@ class SosAlertService
             throw new SosException('Choose how the SOS ended.');
         }
 
-        return $this->transition($id, $municipalityId, function (SosAlert $a) use ($admin, $outcome, $note) {
+        return $this->transition($admin, 'resolved', $id, $municipalityId, function (SosAlert $a) use ($admin, $outcome, $note) {
             $a->fill([
                 'status' => SosAlert::STATUS_RESOLVED,
                 'acknowledged_at' => $a->acknowledged_at ?? now(),
@@ -280,9 +282,9 @@ class SosAlertService
     }
 
     /** @param  callable(SosAlert): (string|false)  $change  returns the log line, or false for no change */
-    private function transition(int $id, ?int $municipalityId, callable $change): SosAlert
+    private function transition(User $admin, string $action, int $id, ?int $municipalityId, callable $change): SosAlert
     {
-        return DB::transaction(function () use ($id, $municipalityId, $change) {
+        return DB::transaction(function () use ($admin, $action, $id, $municipalityId, $change) {
             $alert = SosAlert::lockForUpdate()->find($id);
             if (! $alert || ($municipalityId !== null && (int) $alert->municipality_id !== $municipalityId)) {
                 throw new SosException('SOS not found.', 404);
@@ -294,6 +296,8 @@ class SosAlertService
             if ($log !== false) {
                 $alert->save();
                 ActivityLog::record('sos.'.$alert->status, $log, $alert, ActivityLog::TYPE_SECURITY);
+                // Bansud stepping in on a town's SOS: the town's office is told.
+                $this->alerts->sosHandledByBansud($alert, $admin, $action);
             }
 
             return $alert;
@@ -326,7 +330,13 @@ class SosAlertService
             'status' => $a->status,
             'active' => $a->isActive(),
             // The municipal office that handles it (null: no town known, Bansud only).
-            'municipality' => $a->municipality ? ['id' => $a->municipality->id, 'name' => $a->municipality->name] : null,
+            // has_office false: the town has no active approved office account,
+            // so Bansud handles it (display only; who may act is unchanged).
+            'municipality' => $a->municipality ? [
+                'id' => $a->municipality->id,
+                'name' => $a->municipality->name,
+                'has_office' => $a->municipality->isHome() || $this->alerts->townOfficers($a->municipality->id) !== [],
+            ] : null,
             // True once the Bansud Tourism Office has acted on it (it can take over any alert).
             'bansud_involved' => collect([$a->acknowledger, $a->respondingAdmin, $a->resolver])
                 ->filter()->contains(fn ($u) => $u->role === User::ROLE_BANSUD_TOURISM_OFFICE),

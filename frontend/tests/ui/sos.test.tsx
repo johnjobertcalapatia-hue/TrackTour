@@ -160,6 +160,14 @@ describe('Municipal Tourism Office SOS (plan Stage 3)', () => {
     expect(await screen.findByRole('article', { name: 'SOS SOS-261118-TR09' })).toHaveTextContent('Gloria office')
   })
 
+  it('a town without an active office is not named as the handler: Bansud handles it', async () => {
+    api.get.mockResolvedValue({ data: [{ ...ALERT, municipality: { id: 5, name: 'Pinamalayan', has_office: false } }], summary: { active: 1, pending: 1 } })
+    wrap(<AdminLiveSOS />, '/admin/live/sos')
+    const card = await screen.findByRole('article', { name: 'SOS SOS-261118-TR09' })
+    expect(card).toHaveTextContent('Pinamalayan · no office · Bansud handles')
+    expect(card).not.toHaveTextContent('Pinamalayan office')
+  })
+
   it('a municipal office reads and handles its own alerts on /municipal and sees when Bansud steps in', async () => {
     api.get.mockResolvedValue({ data: [{ ...ALERT, municipality: { id: 4, name: 'Gloria' }, bansud_involved: true }], summary: { active: 1, pending: 1 } })
     api.post.mockResolvedValue({})

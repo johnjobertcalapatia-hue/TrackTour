@@ -347,6 +347,51 @@ class SecureCashoutTest extends TestCase
         $this->assertTrue($this->actingAs($this->staffA, 'sanctum')->getJson("/api/admin/payouts/{$newNumber}")->json('data.new_destination'));
     }
 
+    public function test_financial_verification_counts_this_request_by_its_own_status(): void
+    {
+        // Amounts that do not add exactly in floating point (0.1 + 0.2).
+        $this->earning(40.10);
+        $first = $this->request()->json('data.id');
+        $this->payAndClose($first, '5000000000003');
+
+        $this->earning(45.20);
+        $second = $this->request()->json('data.id');
+        $finance = fn () => $this->actingAs($this->staffA, 'sanctum')->getJson("/api/admin/payouts/{$second}")->assertOk()->json('data.financial');
+
+        // Open: the request still owes its amount.
+        $f = $finance();
+        $this->assertSame('open', $f['this_request_state']);
+        $this->assertEquals(45.20, $f['this_request']);
+        $this->assertEquals(40.10, $f['paid_out_before']);
+        $this->assertEquals(85.30, $f['lifetime_online_earnings']);
+        $this->assertSame(0.0, (float) $f['remaining_unpaid']);
+
+        // Paid: the transferred amount is counted (not ₱0), so nothing is left unpaid.
+        $this->payAndClose($second, '5000000000004');
+        $f = $finance();
+        $this->assertSame('paid', $f['this_request_state']);
+        $this->assertEquals(45.20, $f['this_request']);
+        $this->assertEquals(40.10, $f['paid_out_before'], 'only the other cashout is "paid on other cashouts": no double count');
+        $this->assertSame(0.0, (float) $f['remaining_unpaid']);
+        $this->assertTrue(collect($f['checks'])->firstWhere('key', 'within_lifetime')['ok']);
+
+        // The first cashout, seen afterwards, counts the later paid one as "other".
+        $f = $this->actingAs($this->staffA, 'sanctum')->getJson("/api/admin/payouts/{$first}")->json('data.financial');
+        $this->assertEquals(40.10, $f['this_request']);
+        $this->assertEquals(45.20, $f['paid_out_before']);
+        $this->assertSame(0.0, (float) $f['remaining_unpaid']);
+
+        // Released: a rejected request holds nothing, so its earnings are unpaid again.
+        $this->earning(12.35);
+        $third = $this->request()->json('data.id');
+        $this->actingAs($this->staffA, 'sanctum')->postJson("/api/admin/payouts/{$third}/reject", ['reason' => 'Wrong GCash name'])->assertOk();
+        $f = $this->actingAs($this->staffA, 'sanctum')->getJson("/api/admin/payouts/{$third}")->json('data.financial');
+        $this->assertSame('released', $f['this_request_state']);
+        $this->assertEquals(0, $f['this_request']);
+        $this->assertEquals(85.30, $f['paid_out_before']);
+        $this->assertEquals(12.35, $f['remaining_unpaid']);
+    }
+
     public function test_investigation_shows_the_original_food_order_records(): void
     {
         $earning = $this->earning(40);
