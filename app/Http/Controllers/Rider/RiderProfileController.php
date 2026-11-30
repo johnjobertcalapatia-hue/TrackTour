@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Rider;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
+use App\Rules\PhilippineMobileNumber;
+use App\Support\PhilippineMobile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -28,10 +30,17 @@ class RiderProfileController extends Controller
     {
         $user = $request->user();
 
+        // Stored as 09XXXXXXXXX, like registration (S9-2).
+        if (is_string($request->input('phone')) && trim($request->input('phone')) !== '') {
+            $request->merge(['phone' => PhilippineMobile::normalize($request->input('phone'))]);
+        }
+
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'email' => ['sometimes', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
+            // Format and D3 rule (a rider's number is unique across all
+            // accounts); a change clears mobile_verified_at (UserProfile).
+            'phone' => ['sometimes', 'nullable', 'string', 'max:20', PhilippineMobileNumber::forUser($user)],
             'municipality_id' => ['prohibited'],
             'barangay_id' => ['prohibited'],
             'municipality' => ['prohibited'],

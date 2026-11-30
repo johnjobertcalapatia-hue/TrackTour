@@ -1,5 +1,36 @@
 # Project Progress — Tourism Management Portal
 
+## Mandatory tourist Gmail verification (2026-11-28)
+
+- Tourist registration accepts Gmail addresses only, retains the account with
+  `email_verified_at = NULL`, sends a signed verification link, and does not
+  create an authenticated session or Sanctum token. Verification links expire
+  after 60 minutes; resend is rate-limited to once per 60 seconds. Delivery
+  failures leave the account unverified and return a controlled error.
+- API and web login block unverified tourists before issuing credentials;
+  existing bearer tokens for those accounts are also blocked, while logout
+  remains available to clear legacy tokens. Changing a tourist's email requires
+  Gmail and restarts verification. Other account types retain their existing
+  authentication and OTP behavior.
+- Reused the existing `users.email_verified_at` column; no migration or schema
+  change was required. The account is never deleted because verification fails,
+  expires, or email delivery fails.
+- Added tokenless frontend registration/verification states and tests for
+  successful, invalid, expired, resend, and delivery-failure cases. The Nginx
+  frontend config disables caching of `index.html` and returns 404 for missing
+  asset chunks to prevent stale HTML from referencing removed bundles.
+- **Regression:** Laravel `1,583 tests / 10,861 assertions / 0 failures /
+  2 skipped`; frontend `1,121 tests passed across 161 files`; production build
+  succeeded. The two skips are the existing SQLite-only Haversine and dashboard
+  query tests. No database verification was necessary because the schema was
+  unchanged.
+- **Deployment follow-up:** Nginx syntax validation could not run because the
+  Docker CLI could not connect to the Docker Desktop Linux engine. Validate the
+  config in the deployment environment and redeploy frontend assets. Configure
+  public `APP_URL`/`FRONTEND_URL` and a working mail sender for verification
+  links; production credentials and sender-domain verification remain
+  deployment responsibilities.
+
 ## Guest directions map and protected tourist map (2026-11-27)
 
 - The `/tourist/explore/map` route remains inside the existing tourist-only

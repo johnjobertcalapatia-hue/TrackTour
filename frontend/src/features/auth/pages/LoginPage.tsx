@@ -76,7 +76,14 @@ export default function LoginPage() {
       }
       navigate(resolvePostAuthDestination(user.role, from))
     } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }
+      const axiosErr = err as { response?: { data?: { message?: string; errors?: Record<string, string[]>; requires_verification?: boolean } } }
+      if (axiosErr.response?.data?.requires_verification) {
+        navigate('/verify-email?mode=link', {
+          state: { email: data.email, verificationMode: 'link' },
+        })
+        return
+      }
+
       const errors = axiosErr.response?.data?.errors
       if (errors?.email?.[0]) {
         setEmailError(errors.email[0])

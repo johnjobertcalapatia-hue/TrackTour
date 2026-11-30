@@ -25,7 +25,7 @@ use App\Http\Controllers\Api\StaffDashboardApiController;
 use App\Http\Controllers\Api\SocketTokenController;
 use App\Http\Controllers\Api\TripTrackingController;
 use App\Http\Controllers\Api\VerificationDocumentController;
-use App\Http\Controllers\Auth\OtpController;
+use App\Http\Controllers\Auth\RegistrationCodeController;
 use App\Http\Controllers\BusinessOwnerBookingController;
 use App\Http\Controllers\BusinessRegistrationController;
 use App\Http\Controllers\BusinessOwnerBookingManageController;
@@ -88,13 +88,27 @@ use App\Models\Municipality;
 use Illuminate\Support\Facades\Route;
 
 // ─── Public Auth Routes ──────────────────────────────────────────────
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1,auth-register');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1,auth-login');
+Route::post('/email/verification-link', [AuthController::class, 'resendTouristVerificationLink'])
+    ->middleware('throttle:5,1');
+Route::get('/email/verification-link/{id}/{hash}', [AuthController::class, 'verifyTouristEmail'])
+    ->whereNumber('id')
+    ->middleware('throttle:6,1')
+    ->name('api.tourist-email-verification.verify');
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:3,5');
 Route::post('/reset-password', [AuthController::class, 'resetPassword']);
-Route::post('/auth/send-otp', [OtpController::class, 'sendOtp'])->middleware('throttle:5,1');
-Route::post('/auth/verify-otp', [OtpController::class, 'verifyOtp'])->middleware('throttle:10,1');
-Route::post('/auth/check-email', [AuthController::class, 'checkEmail'])->middleware('throttle:30,1');
+// Every self-registration (tourist, business owner, rider) first proves the
+// email with this code; /register creates nothing without it.
+// Each sign-up step has its own throttle key (3rd argument): without one, every
+// plain throttle shares one per-IP counter, so typing the email (check-email) and
+// sending/verifying the email code used up the SMS route's 3/minute (2026-11-30).
+Route::post('/auth/registration-code', [RegistrationCodeController::class, 'send'])->middleware('throttle:5,1,registration-code');
+Route::post('/auth/registration-code/verify', [RegistrationCodeController::class, 'verify'])->middleware('throttle:10,1,registration-code-verify');
+// Stage 9: then the mobile number, by SMS (only after the email code checks out).
+Route::post('/auth/registration-mobile-code', [\App\Http\Controllers\Auth\RegistrationMobileCodeController::class, 'send'])->middleware('throttle:3,1,registration-mobile-code');
+Route::post('/auth/registration-mobile-code/verify', [\App\Http\Controllers\Auth\RegistrationMobileCodeController::class, 'verify'])->middleware('throttle:10,1,registration-mobile-code-verify');
+Route::post('/auth/check-email', [AuthController::class, 'checkEmail'])->middleware('throttle:30,1,auth-check-email');
 // Staff activation (Staff Management Stage 1): single-use, 72-hour invitation link.
 Route::get('/staff-invitations/{token}', [\App\Http\Controllers\StaffInvitationController::class, 'show'])->middleware('throttle:30,1');
 Route::post('/staff-invitations/{token}/accept', [\App\Http\Controllers\StaffInvitationController::class, 'accept'])->middleware('throttle:10,1');
@@ -126,7 +140,8 @@ Route::get('/municipalities', function () {
     $municipalities = Municipality::with('barangays:id,municipality_id,name')
         ->withCount(['destinations', 'businesses'])
         ->orderBy('name')
-        ->get(['id', 'name', 'logo', 'cover_photo']);
+        // province: the sign-up address form's Province dropdown.
+        ->get(['id', 'name', 'province', 'logo', 'cover_photo']);
 
     // Each municipal Tourism Office's logo and cover photo (landing "Where to
     // Next?" cards). Bansud's office is the Bansud Tourism Office, whose logo

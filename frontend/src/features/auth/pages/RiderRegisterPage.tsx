@@ -5,27 +5,23 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import {
   ArrowLeft, ArrowRight, Bike, Calendar, Check, CheckCircle2, Circle, ClipboardList, Eye, EyeOff, FileText, GraduationCap, KeyRound,
-  Loader2, Lock, Mail, Phone, Send, Ticket, TriangleAlert, User,
+  Loader2, Lock, Mail, Phone, Send, Smartphone, Ticket, TriangleAlert, User,
 } from 'lucide-react'
 import { useAuthStore } from '@/features/auth/services/auth-store'
 import { Alert } from '@/shared/components/Alert'
-import { getRoleDashboardPath } from '@/shared/utils'
 import { get, post } from '@/shared/services/api'
+import { usePersistFormRHF } from '@/shared/hooks/use-persist-form-rhf'
+import { readApiError, sendMobileCode, sendRegistrationCode, verifyMobileCode, verifyRegistrationCode } from '@/features/auth/services/registration-code'
+import { MINIMUM_AGE, PH_MOBILE_MESSAGE, birthdateProblem, formatWait, isPhMobile, latestBirthdate, normalizePhMobile, withNameCase } from '@/features/auth/services/registration-rules'
 import AuthBrandPanel, { AUTH_FONT, type AuthHighlight } from '@/features/auth/components/AuthBrandPanel'
 import { Field, PASSWORD_RULES, ReviewGroup } from '@/features/auth/components/BusinessOwnerSignUp'
+import PhAddressFields from '@/features/auth/components/PhAddressFields'
+import { STREET_MESSAGE, ZIP_MESSAGE, ZIP_PATTERN, formatPhAddress, joinStreet, type AddressMunicipality } from '@/features/auth/services/ph-address'
 
 const SUFFIX_OPTIONS = ['Jr.', 'Sr.', 'II', 'III', 'IV', 'V']
 
-function normalizeMobileNumber(value: string): string {
-  const mobile = value.replace(/[\s-]/g, '')
-  return /^9\d{9}$/.test(mobile) ? `0${mobile}` : mobile
-}
-
-function formatCountdown(seconds: number): string {
-  const minutes = Math.floor(seconds / 60)
-  const remaining = seconds % 60
-  return `${minutes}:${remaining.toString().padStart(2, '0')}`
-}
+// One stored form (09XXXXXXXXX), shared with the other sign-ups.
+const normalizeMobileNumber = normalizePhMobile
 
 function ageFromDateOfBirth(value: string): number {
   const dob = new Date(value)
@@ -35,13 +31,6 @@ function ageFromDateOfBirth(value: string): number {
   const monthDelta = now.getMonth() - dob.getMonth()
   if (monthDelta < 0 || (monthDelta === 0 && now.getDate() < dob.getDate())) age--
   return age
-}
-
-function todayISO(): string {
-  const now = new Date()
-  const month = (now.getMonth() + 1).toString().padStart(2, '0')
-  const day = now.getDate().toString().padStart(2, '0')
-  return `${now.getFullYear()}-${month}-${day}`
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -62,16 +51,25 @@ const riderSchema = z.object({
   date_of_birth: z
     .string()
     .min(1, 'Date of birth is required')
-    .refine((val) => !Number.isNaN(new Date(val).getTime()), 'Enter a valid date of birth')
-    .refine((val) => new Date(val) <= new Date(), 'Date of birth cannot be in the future')
-    .refine((val) => ageFromDateOfBirth(val) >= 18, 'You must be at least 18 years old'),
+    .superRefine((val, ctx) => {
+      const problem = birthdateProblem(val, MINIMUM_AGE.rider)
+      if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem })
+    }),
   email: z.string().email('Please enter a valid email address'),
-  mobile_number: z.string().min(9, 'Mobile number is required').regex(/^((\+63|0)9\d{9}|9\d{9})$/, 'Please enter a valid Philippine mobile number'),
+  mobile_number: z.string().min(9, 'Mobile number is required').refine(isPhMobile, PH_MOBILE_MESSAGE),
   otp_code: z.string().min(6, 'The code must be 6 digits').max(6, 'The code must be 6 digits'),
+  // Stage 9: the SMS code; checked by the server, required to continue past Contact.
+  mobile_otp_code: z.string().optional(),
   // Decides which Tourism Office trains, interviews and manages the rider
   // (and issues their COD cash). Set here once: not editable afterwards.
+  province: z.string().min(1, 'Province is required'),
   municipality_id: z.string().refine((v) => Number(v) >= 1, 'Municipality is required'),
   barangay_id: z.string().refine((v) => Number(v) >= 1, 'Barangay is required'),
+  // The shared address form: sent together as house_no_street, with no
+  // barangay, municipality or province copied in.
+  house_number: z.string().max(50, 'Use at most 50 characters').optional(),
+  street: z.string().trim().min(1, STREET_MESSAGE).max(200, 'Use at most 200 characters'),
+  zip_code: z.string().optional().refine((v) => !v || ZIP_PATTERN.test(v), ZIP_MESSAGE),
   password: passwordRule,
   password_confirmation: z.string(),
   referral_code: z.string().optional(),
@@ -84,11 +82,17 @@ const riderSchema = z.object({
 })
 
 type RiderForm = z.infer<typeof riderSchema>
+
+/** Fields the rider must fill in (shown with a red *). */
+const RIDER_REQUIRED = new Set<string>([
+  'first_name', 'last_name', 'date_of_birth', 'province', 'municipality_id', 'barangay_id', 'street',
+  'email', 'mobile_number', 'otp_code', 'mobile_otp_code', 'password', 'password_confirmation',
+])
 type RiderField = keyof RiderForm
 
 /** The account part of the rider application, in four short steps. */
 const STEPS: { title: string; fields: RiderField[] }[] = [
-  { title: 'About you', fields: ['first_name', 'middle_name', 'last_name', 'suffix', 'date_of_birth', 'municipality_id', 'barangay_id'] },
+  { title: 'About you', fields: ['first_name', 'middle_name', 'last_name', 'suffix', 'date_of_birth', 'province', 'municipality_id', 'barangay_id', 'house_number', 'street', 'zip_code'] },
   { title: 'Contact', fields: ['email', 'mobile_number'] },
   { title: 'Password', fields: ['password', 'password_confirmation', 'referral_code'] },
   { title: 'Review', fields: ['confirm_age', 'agree_terms', 'agree_privacy'] },
@@ -98,6 +102,8 @@ const STEPS: { title: string; fields: RiderField[] }[] = [
 const FIELD_STEP: Record<string, number> = Object.fromEntries([
   ...STEPS.flatMap((s, i) => s.fields.map((f) => [f, i + 1] as const)),
   ['otp_code', 2],
+  ['mobile_otp_code', 2],
+  ['house_no_street', 1],
 ])
 
 /** The whole rider application (left panel): this page is the first of four steps. */
@@ -117,17 +123,25 @@ const APPLICATION_STEPS: AuthHighlight[] = [
 export default function RiderRegisterPage() {
   const [step, setStep] = useState(1)
   const [error, setError] = useState('')
-  const [municipalities, setMunicipalities] = useState<{ id: number; name: string; barangays?: { id: number; name: string }[] }[]>([])
+  const [municipalities, setMunicipalities] = useState<AddressMunicipality[]>([])
   const [showPassword, setShowPassword] = useState(false)
   const [otpSent, setOtpSent] = useState(false)
   const [otpVerified, setOtpVerified] = useState(false)
   const [otpSending, setOtpSending] = useState(false)
   const [otpVerifying, setOtpVerifying] = useState(false)
   const [otpNeeded, setOtpNeeded] = useState(false)
+  const [numberNote, setNumberNote] = useState(false)
   const [countdown, setCountdown] = useState(0)
   const [lockoutSeconds, setLockoutSeconds] = useState(0)
   const [emailChecking, setEmailChecking] = useState(false)
   const [emailExists, setEmailExists] = useState(false)
+  // Stage 9: the mobile number is proven by SMS once the email is verified.
+  const [smsSent, setSmsSent] = useState(false)
+  const [smsVerified, setSmsVerified] = useState(false)
+  const [smsSending, setSmsSending] = useState(false)
+  const [smsVerifying, setSmsVerifying] = useState(false)
+  const [smsCountdown, setSmsCountdown] = useState(0)
+  const [maskedMobile, setMaskedMobile] = useState('')
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const lockoutRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const emailCheckRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -137,6 +151,8 @@ export default function RiderRegisterPage() {
   const last = STEPS.length
 
   const form = useForm<RiderForm>({
+    // Check each field as it is typed, not only on Next or submit.
+    mode: 'onChange',
     resolver: zodResolver(riderSchema),
     defaultValues: {
       first_name: '',
@@ -147,8 +163,13 @@ export default function RiderRegisterPage() {
       email: '',
       mobile_number: '',
       otp_code: '',
+      mobile_otp_code: '',
+      province: '',
       municipality_id: '',
       barangay_id: '',
+      house_number: '',
+      street: '',
+      zip_code: '',
       password: '',
       password_confirmation: '',
       referral_code: '',
@@ -159,12 +180,29 @@ export default function RiderRegisterPage() {
   })
   const { register, watch, trigger, formState: { errors, isSubmitting } } = form
 
+  // What the rider typed survives a refresh (a sign-up draft in localStorage),
+  // except the password and the two codes, which are never saved: after a
+  // refresh the rider enters the codes again, so the form resumes at Contact
+  // at the latest. Removed once the account exists.
+  const { clearDraft } = usePersistFormRHF({
+    draftKey: 'register-rider',
+    formId: 'register',
+    form,
+    onRestored: useCallback(() => {
+      const saved = Number(form.getValues('step' as never))
+      if (saved > 1) setStep(Math.min(saved, 2))
+    }, [form]),
+  })
+  useEffect(() => {
+    form.setValue('step' as never, step as never)
+  }, [form, step])
+
   const selectedMunicipalityId = Number(watch('municipality_id')) || 0
   const selectedMunicipality = municipalities.find((m) => m.id === selectedMunicipalityId)
   const riderBarangays = selectedMunicipality?.barangays ?? []
 
   useEffect(() => {
-    get<{ id: number; name: string; barangays?: { id: number; name: string }[] }[]>('/municipalities')
+    get<AddressMunicipality[]>('/municipalities')
       .then((list) => setMunicipalities(Array.isArray(list) ? list : []))
       .catch(() => {})
   }, [])
@@ -225,8 +263,8 @@ export default function RiderRegisterPage() {
     }
   }, [watchedEmail, otpVerified, form])
 
-  const startCountdown = useCallback(() => {
-    setCountdown(60)
+  const startCountdown = useCallback((seconds = 60) => {
+    setCountdown(seconds)
     if (countdownRef.current) clearInterval(countdownRef.current)
     countdownRef.current = setInterval(() => {
       setCountdown((prev) => {
@@ -254,18 +292,20 @@ export default function RiderRegisterPage() {
     }, 1000)
   }, [])
 
+  // F1: a 429 is not always a lockout. Only a refused code check means the
+  // email is locked (no more guesses); a refused send (daily limit, cooldown)
+  // only holds the Send button. Either way the server's own message and wait
+  // are shown, with hours for long waits.
   const handleOtpError = useCallback(
-    (err: unknown, fallback: string) => {
-      const axiosErr = err as {
-        response?: { status?: number; data?: { message?: string; retry_after?: number } }
+    (err: unknown, fallback: string, action: 'send' | 'verify') => {
+      const apiError = readApiError(err)
+      if (apiError.status === 429 && apiError.retryAfter) {
+        if (action === 'verify') startLockout(apiError.retryAfter)
+        else startCountdown(apiError.retryAfter)
       }
-      const data = axiosErr.response?.data
-      if (axiosErr.response?.status === 429 && data?.retry_after) {
-        startLockout(data.retry_after)
-      }
-      setError(data?.message || fallback)
+      setError(apiError.message || fallback)
     },
-    [startLockout]
+    [startLockout, startCountdown]
   )
 
   const handleSendOtp = async () => {
@@ -289,13 +329,15 @@ export default function RiderRegisterPage() {
     setOtpNeeded(false)
     setError('')
     try {
-      await post('/auth/send-otp', { mobile_number: mobile, email, type: 'registration' })
+      // The code goes to the email and is bound to it: the account is created
+      // only with this code, so a rider's email is always verified.
+      const sent = await sendRegistrationCode(email, 'rider')
       setOtpSent(true)
       setOtpVerified(false)
       form.setValue('otp_code', '')
-      startCountdown()
+      startCountdown(sent.retry_after)
     } catch (err: unknown) {
-      handleOtpError(err, 'Failed to send the code')
+      handleOtpError(err, 'Failed to send the code', 'send')
     } finally {
       setOtpSending(false)
     }
@@ -303,7 +345,7 @@ export default function RiderRegisterPage() {
 
   const handleVerifyOtp = async () => {
     const otp = form.getValues('otp_code')
-    const mobile = normalizeMobileNumber(form.getValues('mobile_number'))
+    const email = form.getValues('email')
     if (!otp || otp.length < 6) {
       form.setError('otp_code', { message: 'Enter the 6-digit code' })
       return
@@ -312,23 +354,109 @@ export default function RiderRegisterPage() {
     setOtpVerifying(true)
     setError('')
     try {
-      await post('/auth/verify-otp', { mobile_number: mobile, otp_code: otp, type: 'registration' })
+      await verifyRegistrationCode(email, otp)
       form.clearErrors('otp_code')
       setOtpVerified(true)
       setOtpNeeded(false)
+      setNumberNote(false)
     } catch (err: unknown) {
-      handleOtpError(err, 'Invalid or expired code')
+      handleOtpError(err, 'Invalid or expired code', 'verify')
       setOtpVerified(false)
     } finally {
       setOtpVerifying(false)
     }
   }
 
-  /** Unlock the email and number to use different ones (needs a new code). */
+  useEffect(() => {
+    if (smsCountdown <= 0) return
+    const timer = setTimeout(() => setSmsCountdown((s) => s - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [smsCountdown])
+
+  /** Forget the SMS step (a new number, or the email changed). */
+  const resetSms = () => {
+    setSmsSent(false)
+    setSmsVerified(false)
+    setSmsCountdown(0)
+    form.setValue('mobile_otp_code', '')
+  }
+
+  // Stage 9: text a code to the number. The server checks the email code
+  // first (without using it up), so it travels with the request.
+  const handleSendSms = async () => {
+    const mobile = normalizeMobileNumber(form.getValues('mobile_number'))
+    if (!/^09\d{9}$/.test(mobile)) {
+      form.setError('mobile_number', { message: 'Enter a valid mobile number first' })
+      return
+    }
+    setSmsSending(true)
+    setError('')
+    try {
+      const sent = await sendMobileCode({ role: 'rider', email: form.getValues('email'), emailCode: form.getValues('otp_code'), mobileNumber: mobile })
+      setSmsSent(true)
+      setMaskedMobile(sent.mobile_number)
+      setSmsCountdown(sent.retry_after)
+      form.setValue('mobile_otp_code', '')
+    } catch (err: unknown) {
+      const apiError = readApiError(err)
+      if (apiError.errors?.mobile_number?.[0]) {
+        form.setError('mobile_number', { type: 'server', message: apiError.errors.mobile_number[0] })
+        resetSms()
+      } else if (apiError.errors?.otp_code?.[0]) {
+        // The email code expired meanwhile, or was already used for another
+        // number (S9-1): verify the email again with a new code.
+        setOtpVerified(false)
+        setOtpSent(false)
+        form.setValue('otp_code', '')
+        setError(apiError.errors.otp_code[0])
+      } else {
+        if (apiError.status === 503) setSmsSent(false)
+        // A limit (per number, per email, hourly cap): hold the button for the
+        // wait the server gave.
+        if (apiError.status === 429 && apiError.retryAfter) setSmsCountdown(apiError.retryAfter)
+        setError(apiError.message || 'We could not send the SMS code. Please try again.')
+      }
+    } finally {
+      setSmsSending(false)
+    }
+  }
+
+  const handleVerifySms = async () => {
+    const code = form.getValues('mobile_otp_code') ?? ''
+    if (code.length !== 6) {
+      form.setError('mobile_otp_code', { message: 'Enter the 6-digit code from the SMS' })
+      return
+    }
+    setSmsVerifying(true)
+    setError('')
+    try {
+      await verifyMobileCode(normalizeMobileNumber(form.getValues('mobile_number')), code)
+      form.clearErrors('mobile_otp_code')
+      setSmsVerified(true)
+      setOtpNeeded(false)
+    } catch (err: unknown) {
+      const apiError = readApiError(err)
+      form.setError('mobile_otp_code', { type: 'server', message: apiError.errors?.mobile_otp_code?.[0] ?? apiError.message ?? 'Invalid or expired SMS code' })
+      setSmsVerified(false)
+    } finally {
+      setSmsVerifying(false)
+    }
+  }
+
+  /** Unlock the email and number to use different ones (needs new codes). */
   const changeContact = () => {
     setOtpVerified(false)
     setOtpSent(false)
     form.setValue('otp_code', '')
+    setNumberNote(false)
+    resetSms()
+  }
+
+  // S9-1: an email code verifies one number only, so a different number
+  // starts again from a new email code.
+  const changeNumber = () => {
+    changeContact()
+    setNumberNote(true)
   }
 
   const goTo = (n: number) => {
@@ -344,7 +472,7 @@ export default function RiderRegisterPage() {
         form.setError('email', { type: 'manual', message: 'This email is already registered.' })
         return
       }
-      if (ok && !otpVerified) {
+      if (ok && (!otpVerified || !smsVerified)) {
         setOtpNeeded(true)
         return
       }
@@ -361,7 +489,7 @@ export default function RiderRegisterPage() {
   const onInvalid = (formErrors: FieldErrors<RiderForm>) => goToFirstError(Object.keys(formErrors))
 
   const onSubmit = async (data: RiderForm) => {
-    if (!otpVerified) {
+    if (!otpVerified || !smsVerified) {
       setOtpNeeded(true)
       setStep(2)
       return
@@ -386,31 +514,34 @@ export default function RiderRegisterPage() {
       fd.append('mobile_number', normalizeMobileNumber(data.mobile_number))
       fd.append('municipality_id', data.municipality_id)
       fd.append('barangay_id', data.barangay_id)
+      // Only "House No., Street/Sitio/Purok"; the locality has its own fields.
+      fd.append('house_no_street', joinStreet(data.house_number, data.street))
+      if (data.zip_code?.trim()) fd.append('zip_code', data.zip_code.trim())
       fd.append('password', data.password)
       fd.append('password_confirmation', data.password_confirmation)
       fd.append('otp_code', data.otp_code)
+      fd.append('mobile_otp_code', data.mobile_otp_code ?? '')
       fd.append('confirm_age', data.confirm_age ? '1' : '0')
       fd.append('agree_terms', data.agree_terms ? '1' : '0')
       fd.append('agree_privacy', data.agree_privacy ? '1' : '0')
       if (data.referral_code) fd.append('referral_code', data.referral_code)
 
-      const user = await registerUser(fd as unknown as Record<string, unknown>)
-      // The registration code was emailed, so the email is already verified:
-      // go straight to the rider application (step 2 of 4).
-      if (user.email_verified_at) {
-        navigate('/rider/onboarding', { replace: true })
-      } else {
-        navigate('/verify-email', {
-          state: { email: user.email, returnTo: getRoleDashboardPath(user.role) },
-        })
-      }
+      await registerUser(fd as unknown as Record<string, unknown>)
+      clearDraft()
+      // The account exists only because the emailed code was right, so the
+      // email is verified: go straight to the rider application (step 2 of 4).
+      navigate('/rider/onboarding', { replace: true })
     } catch (err: unknown) {
       const axiosErr = err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }
       const fieldErrors = axiosErr.response?.data?.errors
       if (fieldErrors) {
         if (fieldErrors.email) setEmailExists(true)
+        if (fieldErrors.mobile_otp_code) setSmsVerified(false)
+        if (fieldErrors.otp_code) { setOtpVerified(false); resetSms() }
         for (const [field, messages] of Object.entries(fieldErrors)) {
-          if (field in FIELD_STEP && messages[0]) form.setError(field as RiderField, { type: 'server', message: messages[0] })
+          // house_no_street is typed as House No. + Street: show it on the street.
+          const target = field === 'house_no_street' ? 'street' : field
+          if (field in FIELD_STEP && messages[0]) form.setError(target as RiderField, { type: 'server', message: messages[0] })
         }
         goToFirstError(Object.keys(fieldErrors))
         const firstError = Object.values(fieldErrors)[0]
@@ -425,6 +556,7 @@ export default function RiderRegisterPage() {
   const err = (name: RiderField) => errors[name]?.message
   const fieldError = (name: RiderField) => (err(name) ? <p id={`${name}-error`} className="mt-1.5 text-xs text-red-600">{err(name)}</p> : null)
   const a11y = (name: RiderField, hint?: string) => ({
+    'aria-required': RIDER_REQUIRED.has(name) || undefined,
     'aria-invalid': Boolean(err(name)),
     'aria-describedby': [err(name) ? `${name}-error` : null, hint].filter(Boolean).join(' ') || undefined,
   })
@@ -480,22 +612,24 @@ export default function RiderRegisterPage() {
             {error && <Alert type="error" message={error} onDismiss={() => setError('')} />}
 
             <form onSubmit={form.handleSubmit(onSubmit, onInvalid)} noValidate className="space-y-6">
+
+              <p className="text-xs text-[#7A867F]">Fields marked <span className="font-semibold text-red-600">*</span> are required.</p>
               {step === 1 && (
                 <fieldset className="space-y-4">
                   <legend className="sr-only">About you</legend>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="First name" htmlFor="first_name" error={fieldError('first_name')}>
+                    <Field required label="First name" htmlFor="first_name" error={fieldError('first_name')}>
                       <div className="relative"><User className={icon} aria-hidden="true" />
-                        <input id="first_name" autoComplete="given-name" {...register('first_name')} className={inputClass('first_name')} placeholder="Juan" {...a11y('first_name')} /></div>
+                        <input id="first_name" autoComplete="given-name" {...withNameCase(register('first_name'))} className={inputClass('first_name')} placeholder="Juan" {...a11y('first_name')} /></div>
                     </Field>
                     <Field label={<>Middle name <span className="font-normal text-[#7A867F]">(optional)</span></>} htmlFor="middle_name" error={fieldError('middle_name')}>
-                      <input id="middle_name" autoComplete="additional-name" {...register('middle_name')} className={inputClass('middle_name', false)} placeholder="Santos" {...a11y('middle_name')} />
+                      <input id="middle_name" autoComplete="additional-name" {...withNameCase(register('middle_name'))} className={inputClass('middle_name', false)} placeholder="Santos" {...a11y('middle_name')} />
                     </Field>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-                    <Field label="Last name" htmlFor="last_name" error={fieldError('last_name')}>
+                    <Field required label="Last name" htmlFor="last_name" error={fieldError('last_name')}>
                       <div className="relative"><User className={icon} aria-hidden="true" />
-                        <input id="last_name" autoComplete="family-name" {...register('last_name')} className={inputClass('last_name')} placeholder="Dela Cruz" {...a11y('last_name')} /></div>
+                        <input id="last_name" autoComplete="family-name" {...withNameCase(register('last_name'))} className={inputClass('last_name')} placeholder="Dela Cruz" {...a11y('last_name')} /></div>
                     </Field>
                     <Field label={<>Suffix <span className="font-normal text-[#7A867F]">(optional)</span></>} htmlFor="suffix">
                       <select id="suffix" autoComplete="honorific-suffix" {...register('suffix')} className={inputClass('suffix', false)}>
@@ -504,13 +638,13 @@ export default function RiderRegisterPage() {
                       </select>
                     </Field>
                   </div>
-                  <Field
+                  <Field required
                     label="Birthdate"
                     htmlFor="date_of_birth"
                     error={fieldError('date_of_birth') ?? <p id="dob-hint" className="mt-1.5 text-xs text-[#7A867F]">{age > 0 ? `${age} years old. ` : ''}Riders must be 18 or older.</p>}
                   >
                     <div className="relative"><Calendar className={icon} aria-hidden="true" />
-                      <input id="date_of_birth" type="date" max={todayISO()} autoComplete="bday" {...register('date_of_birth')} className={inputClass('date_of_birth')} {...a11y('date_of_birth', 'dob-hint')} /></div>
+                      <input id="date_of_birth" type="date" max={latestBirthdate(MINIMUM_AGE.rider)} autoComplete="bday" {...register('date_of_birth')} className={inputClass('date_of_birth')} {...a11y('date_of_birth', 'dob-hint')} /></div>
                   </Field>
 
                   <div className="space-y-4 rounded-2xl border border-[#E7E2D6] p-4">
@@ -518,31 +652,7 @@ export default function RiderRegisterPage() {
                       <p className="text-sm font-semibold text-[#14351F]">Where you live</p>
                       <p id="rider-municipality-hint" className="mt-0.5 text-xs text-[#5B6A60]">Its Tourism Office trains, interviews and manages you, and issues your COD cash.</p>
                     </div>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <Field label="Municipality" htmlFor="rider-municipality" error={fieldError('municipality_id')}>
-                        <select
-                          id="rider-municipality"
-                          {...register('municipality_id', { onChange: () => form.setValue('barangay_id', '') })}
-                          className={inputClass('municipality_id', false)}
-                          {...a11y('municipality_id', 'rider-municipality-hint')}
-                        >
-                          <option value="">Select</option>
-                          {municipalities.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="Barangay" htmlFor="rider-barangay" error={fieldError('barangay_id')}>
-                        <select
-                          id="rider-barangay"
-                          {...register('barangay_id')}
-                          disabled={!riderBarangays.length}
-                          className={inputClass('barangay_id', false)}
-                          {...a11y('barangay_id')}
-                        >
-                          <option value="">{selectedMunicipalityId ? 'Select' : 'Choose a municipality first'}</option>
-                          {riderBarangays.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                        </select>
-                      </Field>
-                    </div>
+                    <PhAddressFields form={form} municipalities={municipalities} barangayField="barangay_id" idPrefix="rider" municipalityHintId="rider-municipality-hint" />
                     <p className="flex items-start gap-2 rounded-xl bg-[#FFF6CC] px-3 py-2 text-xs font-medium text-[#7A5A00]">
                       <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       Your municipality and barangay cannot be changed after you register.
@@ -554,7 +664,7 @@ export default function RiderRegisterPage() {
               {step === 2 && (
                 <fieldset className="space-y-4">
                   <legend className="sr-only">Contact</legend>
-                  <Field
+                  <Field required
                     label="Email"
                     htmlFor="email"
                     error={
@@ -569,9 +679,9 @@ export default function RiderRegisterPage() {
                     <div className="relative"><Mail className={icon} aria-hidden="true" />
                       <input id="email" type="email" autoComplete="email" {...register('email')} disabled={otpVerified} className={inputClass('email')} placeholder="you@example.com" {...a11y('email', 'email-hint')} /></div>
                   </Field>
-                  <Field label="Mobile number" htmlFor="mobile_number" error={fieldError('mobile_number')}>
+                  <Field required label="Mobile number" htmlFor="mobile_number" error={fieldError('mobile_number')}>
                     <div className="relative"><Phone className={icon} aria-hidden="true" />
-                      <input id="mobile_number" type="tel" inputMode="tel" autoComplete="tel" {...register('mobile_number')} disabled={otpVerified} className={inputClass('mobile_number')} placeholder="09XX XXX XXXX" {...a11y('mobile_number')} /></div>
+                      <input id="mobile_number" type="tel" inputMode="tel" autoComplete="tel" {...register('mobile_number')} disabled={smsSent || smsVerified} className={inputClass('mobile_number')} placeholder="09XX XXX XXXX" {...a11y('mobile_number')} /></div>
                   </Field>
 
                   {otpVerified ? (
@@ -600,12 +710,12 @@ export default function RiderRegisterPage() {
                           className={smallButton}
                         >
                           {otpSending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
-                          {countdown > 0 ? `Resend in ${countdown}s` : otpSent ? 'Resend' : 'Send code'}
+                          {countdown > 0 ? `Resend in ${formatWait(countdown)}` : otpSent ? 'Resend' : 'Send code'}
                         </button>
                       </div>
 
                       {otpSent && (
-                        <Field label="Verification code" htmlFor="otp_code" error={fieldError('otp_code')}>
+                        <Field required label="Verification code" htmlFor="otp_code" error={fieldError('otp_code')}>
                           <div className="flex gap-2">
                             <input
                               id="otp_code"
@@ -626,12 +736,69 @@ export default function RiderRegisterPage() {
                         </Field>
                       )}
 
+                      {numberNote && (
+                        <p className="text-xs text-[#3B4A40]" role="status">A different mobile number needs a new email code. Send a new code, then verify the new number by SMS.</p>
+                      )}
                       {lockoutSeconds > 0 && (
-                        <p className="text-xs text-red-600">Too many failed attempts. Try again in {formatCountdown(lockoutSeconds)}.</p>
+                        <p className="text-xs text-red-600">Too many failed attempts. Try again in {formatWait(lockoutSeconds)}.</p>
                       )}
                       {otpNeeded && <p className="text-xs font-medium text-red-600" role="alert">Verify your email with the code before you continue.</p>}
                     </div>
                   )}
+
+                  {otpVerified && (smsVerified ? (
+                    <div className="flex items-center gap-3 rounded-2xl border border-[#CFE5D7] bg-[#EEF7F0] p-4 text-sm" role="status">
+                      <CheckCircle2 className="h-5 w-5 shrink-0 text-[#0B5D2E]" aria-hidden="true" />
+                      <p className="flex-1 font-semibold text-[#0B5D2E]">Mobile number verified</p>
+                      <button type="button" onClick={changeNumber} className="text-xs font-semibold text-[#0B5D2E] underline-offset-2 hover:text-[#E0A800] hover:underline">
+                        Change number
+                      </button>
+                    </div>
+                  ) : (
+                    <div className={`space-y-3 rounded-2xl p-4 ${otpNeeded ? 'bg-red-50 ring-1 ring-red-200' : 'bg-[#F6F8F4]'}`}>
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-[#0B5D2E] ring-1 ring-[#E2E8E3]">
+                          <Smartphone className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <p className="flex-1 text-xs text-[#3B4A40]">
+                          {smsSent
+                            ? <>We sent a 6-digit code by SMS to <span className="font-semibold text-[#0B5D2E]">{maskedMobile}</span>.</>
+                            : 'Now verify your mobile number by SMS.'}
+                        </p>
+                        <button type="button" onClick={() => void handleSendSms()} disabled={smsSending || smsCountdown > 0} className={smallButton}>
+                          {smsSending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+                          {smsCountdown > 0 ? `Resend in ${formatWait(smsCountdown)}` : smsSent ? 'Resend SMS' : 'Send SMS code'}
+                        </button>
+                      </div>
+
+                      {smsSent && (
+                        <Field required label="SMS code" htmlFor="mobile_otp_code" error={fieldError('mobile_otp_code')}>
+                          <div className="flex gap-2">
+                            <input
+                              id="mobile_otp_code"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={6}
+                              {...register('mobile_otp_code')}
+                              className={`${inputClass('mobile_otp_code', false)} text-center font-semibold tracking-[0.4em]`}
+                              placeholder="••••••"
+                              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleVerifySms() } }}
+                              {...a11y('mobile_otp_code')}
+                            />
+                            <button type="button" onClick={() => void handleVerifySms()} disabled={smsVerifying} className={smallButton}>
+                              {smsVerifying && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />} Verify
+                            </button>
+                          </div>
+                        </Field>
+                      )}
+                      {smsSent && (
+                        <button type="button" onClick={changeNumber} className="text-xs font-semibold text-[#5B6A60] hover:text-[#0B5D2E]">
+                          Use a different number
+                        </button>
+                      )}
+                      {otpNeeded && <p className="text-xs font-medium text-red-600" role="alert">Verify your mobile number with the SMS code before you continue.</p>}
+                    </div>
+                  ))}
                 </fieldset>
               )}
 
@@ -639,7 +806,7 @@ export default function RiderRegisterPage() {
                 <fieldset className="space-y-4">
                   <legend className="sr-only">Password</legend>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Password" htmlFor="password">
+                    <Field required label="Password" htmlFor="password">
                       <div className="relative"><Lock className={icon} aria-hidden="true" />
                         <input id="password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" {...register('password')} className={`${inputClass('password')} !pr-12`} placeholder="••••••••" {...a11y('password', 'password-rules')} />
                         <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -648,7 +815,7 @@ export default function RiderRegisterPage() {
                         </button>
                       </div>
                     </Field>
-                    <Field label="Confirm password" htmlFor="password_confirmation" error={fieldError('password_confirmation')}>
+                    <Field required label="Confirm password" htmlFor="password_confirmation" error={fieldError('password_confirmation')}>
                       <div className="relative"><Lock className={icon} aria-hidden="true" />
                         <input id="password_confirmation" type={showPassword ? 'text' : 'password'} autoComplete="new-password" {...register('password_confirmation')} className={inputClass('password_confirmation')} placeholder="••••••••" {...a11y('password_confirmation')} /></div>
                     </Field>
@@ -680,6 +847,14 @@ export default function RiderRegisterPage() {
                       ['Birthdate', age > 0 ? `${watchedDateOfBirth} (${age} years old)` : watchedDateOfBirth],
                       ['Municipality', selectedMunicipality?.name ?? ''],
                       ['Barangay', barangayName],
+                      ['Address', formatPhAddress({
+                        houseNumber: watch('house_number'),
+                        street: watch('street'),
+                        barangay: barangayName,
+                        municipality: selectedMunicipality?.name,
+                        province: watch('province'),
+                        zip: watch('zip_code'),
+                      })],
                     ]} />
                   <ReviewGroup title="Contact" onEdit={() => goTo(2)}
                     rows={[

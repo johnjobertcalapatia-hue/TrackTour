@@ -6,7 +6,6 @@ use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
-use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,16 +31,8 @@ Route::middleware('guest')->group(function () use ($spa) {
     Route::get('register', fn (Request $request): RedirectResponse => $spa('/register', $request))
         ->name('register');
 
-    Route::post('register', [RegisteredUserController::class, 'store']);
-
-    Route::post('register/save-step', [RegisteredUserController::class, 'saveStep'])
-        ->name('register.save-step');
-
-    Route::post('register/check-unique', [RegisteredUserController::class, 'checkUnique'])
-        ->name('register.check-unique');
-
-    Route::get('register/session-data', [RegisteredUserController::class, 'getSessionData'])
-        ->name('register.session-data');
+    // There is deliberately no POST register here. Accounts are created only
+    // by POST /api/register, which requires the emailed verification code.
 
     Route::get('login', fn (Request $request): RedirectResponse => $spa('/login', $request))
         ->name('login');

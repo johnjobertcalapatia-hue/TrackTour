@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\Municipality;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -40,9 +39,11 @@ class RiderMunicipalityTest extends TestCase
         ]);
     }
 
+    private string $lastCode = '';
+
     private function signUp(array $overrides = [])
     {
-        Cache::put('otp:09171234567', '123456', now()->addMinutes(5));
+        $this->lastCode = $this->registrationCode((string) ($overrides['email'] ?? 'pedro@example.com'));
 
         return $this->postJson('/api/register', array_merge([
             'first_name' => 'Pedro',
@@ -54,8 +55,10 @@ class RiderMunicipalityTest extends TestCase
             'role' => 'rider',
             'municipality_id' => $this->bansud->id,
             'barangay_id' => \App\Models\Barangay::firstOrCreate(['municipality_id' => $this->bansud->id, 'name' => 'Poblacion'])->id,
+            'house_no_street' => 'Purok 3, Rizal Street',
             'mobile_number' => '09171234567',
-            'otp_code' => '123456',
+            'otp_code' => $this->lastCode,
+            'mobile_otp_code' => $this->mobileCode((string) ($overrides['mobile_number'] ?? '09171234567')),
             'confirm_age' => true,
             'agree_terms' => true,
             'agree_privacy' => true,
@@ -88,7 +91,7 @@ class RiderMunicipalityTest extends TestCase
 
         $this->assertDatabaseMissing('users', ['email' => 'pedro@example.com']);
         // A rejected sign-up never burns the one-time code.
-        $this->assertSame('123456', Cache::get('otp:09171234567'));
+        $this->assertTrue(app(\App\Services\RegistrationEmailCodeService::class)->verify('pedro@example.com', $this->lastCode));
     }
 
     public function test_rider_sign_up_saves_the_municipality_on_the_account_and_profile(): void

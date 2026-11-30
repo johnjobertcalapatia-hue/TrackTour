@@ -10,8 +10,8 @@ import RiderRegisterPage from '@/features/auth/pages/RiderRegisterPage'
 import AdminRiderShow from '@/features/admin/pages/AdminRiderShow'
 
 const municipalities = [
-  { id: 1, name: 'Bansud' },
-  { id: 2, name: 'Gloria' },
+  { id: 1, name: 'Bansud', province: 'Oriental Mindoro' },
+  { id: 2, name: 'Gloria', province: 'Oriental Mindoro' },
 ]
 
 const rider = {

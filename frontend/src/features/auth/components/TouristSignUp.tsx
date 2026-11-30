@@ -4,6 +4,7 @@ import type { FieldErrors, UseFormReturn } from 'react-hook-form'
 import { ArrowLeft, ArrowRight, Calendar, Check, Circle, Eye, EyeOff, Loader2, Lock, Mail, Phone, User } from 'lucide-react'
 import { Alert } from '@/shared/components/Alert'
 import AuthBrandPanel, { AUTH_FONT } from './AuthBrandPanel'
+import { MINIMUM_AGE, REQUIRED_LABEL, latestBirthdate, withNameCase } from '@/features/auth/services/registration-rules'
 
 /** The password rules RegisterPage's zod schema enforces, shown as a live checklist. */
 const PASSWORD_RULES: { label: string; test: (v: string) => boolean }[] = [
@@ -44,6 +45,7 @@ export default function TouristSignUp({ form, onSubmit, onInvalid, error, onDism
     }`
   const describedBy = (name: string, hint?: string) => [invalid(name) ? `${name}-error` : null, hint].filter(Boolean).join(' ') || undefined
   const label = 'mb-1.5 block text-sm font-semibold text-[#14351F]'
+  const requiredLabel = `${label} ${REQUIRED_LABEL}`
   const icon = 'pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#2E8B57]'
   const group = 'text-xs font-bold uppercase tracking-wide text-[#7A867F]'
 
@@ -68,36 +70,37 @@ export default function TouristSignUp({ form, onSubmit, onInvalid, error, onDism
             {error && <Alert type="error" message={error} onDismiss={onDismissError} />}
 
             <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="space-y-6">
+              <p className="text-xs text-[#7A867F]">Fields marked <span className="font-semibold text-red-600">*</span> are required.</p>
               <fieldset className="space-y-4">
                 <legend className={group}>About you</legend>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="min-w-0">
-                    <label className={label} htmlFor="first_name">First name</label>
+                    <label className={requiredLabel} htmlFor="first_name">First name</label>
                     <div className="relative">
                       <User className={icon} aria-hidden="true" />
-                      <input id="first_name" autoComplete="given-name" {...register('first_name')} className={inputClass('first_name')} placeholder="Juan" aria-invalid={invalid('first_name')} aria-describedby={describedBy('first_name')} />
+                      <input id="first_name" aria-required="true" autoComplete="given-name" {...withNameCase(register('first_name'))} className={inputClass('first_name')} placeholder="Juan" aria-invalid={invalid('first_name')} aria-describedby={describedBy('first_name')} />
                     </div>
                     {fieldError('first_name')}
                   </div>
                   <div className="min-w-0">
                     <label className={label} htmlFor="middle_name">Middle name <span className="font-normal text-[#7A867F]">(optional)</span></label>
-                    <input id="middle_name" autoComplete="additional-name" {...register('middle_name')} className={inputClass('middle_name', false)} placeholder="Santos" />
+                    <input id="middle_name" autoComplete="additional-name" {...withNameCase(register('middle_name'))} className={inputClass('middle_name', false)} placeholder="Santos" />
                   </div>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="min-w-0">
-                    <label className={label} htmlFor="last_name">Last name</label>
+                    <label className={requiredLabel} htmlFor="last_name">Last name</label>
                     <div className="relative">
                       <User className={icon} aria-hidden="true" />
-                      <input id="last_name" autoComplete="family-name" {...register('last_name')} className={inputClass('last_name')} placeholder="Dela Cruz" aria-invalid={invalid('last_name')} aria-describedby={describedBy('last_name')} />
+                      <input id="last_name" aria-required="true" autoComplete="family-name" {...withNameCase(register('last_name'))} className={inputClass('last_name')} placeholder="Dela Cruz" aria-invalid={invalid('last_name')} aria-describedby={describedBy('last_name')} />
                     </div>
                     {fieldError('last_name')}
                   </div>
                   <div className="min-w-0">
-                    <label className={label} htmlFor="date_of_birth">Birthdate</label>
+                    <label className={requiredLabel} htmlFor="date_of_birth">Birthdate</label>
                     <div className="relative">
                       <Calendar className={icon} aria-hidden="true" />
-                      <input id="date_of_birth" type="date" autoComplete="bday" {...register('date_of_birth')} className={inputClass('date_of_birth')} aria-invalid={invalid('date_of_birth')} aria-describedby={describedBy('date_of_birth')} />
+                      <input id="date_of_birth" aria-required="true" type="date" max={latestBirthdate(MINIMUM_AGE.tourist)} autoComplete="bday" {...register('date_of_birth')} className={inputClass('date_of_birth')} aria-invalid={invalid('date_of_birth')} aria-describedby={describedBy('date_of_birth')} />
                     </div>
                     {fieldError('date_of_birth')}
                   </div>
@@ -107,18 +110,18 @@ export default function TouristSignUp({ form, onSubmit, onInvalid, error, onDism
               <fieldset className="space-y-4">
                 <legend className={group}>How to reach you</legend>
                 <div>
-                  <label className={label} htmlFor="email">Email</label>
+                  <label className={requiredLabel} htmlFor="email">Email</label>
                   <div className="relative">
                     <Mail className={icon} aria-hidden="true" />
-                    <input id="email" type="email" autoComplete="email" {...register('email')} className={inputClass('email')} placeholder="you@example.com" aria-invalid={invalid('email')} aria-describedby={describedBy('email', 'email-hint')} />
+                    <input id="email" aria-required="true" type="email" autoComplete="email" {...register('email')} className={inputClass('email')} placeholder="you@example.com" aria-invalid={invalid('email')} aria-describedby={describedBy('email', 'email-hint')} />
                   </div>
                   {fieldError('email') ?? <p id="email-hint" className="mt-1.5 text-xs text-[#7A867F]">We&apos;ll send a code to verify it.</p>}
                 </div>
                 <div>
-                  <label className={label} htmlFor="mobile_number">Mobile number</label>
+                  <label className={requiredLabel} htmlFor="mobile_number">Mobile number</label>
                   <div className="relative">
                     <Phone className={icon} aria-hidden="true" />
-                    <input id="mobile_number" type="tel" inputMode="tel" autoComplete="tel" {...register('mobile_number')} className={inputClass('mobile_number')} placeholder="09XX XXX XXXX" aria-invalid={invalid('mobile_number')} aria-describedby={describedBy('mobile_number', 'mobile-hint')} />
+                    <input id="mobile_number" aria-required="true" type="tel" inputMode="tel" autoComplete="tel" {...register('mobile_number')} className={inputClass('mobile_number')} placeholder="09XX XXX XXXX" aria-invalid={invalid('mobile_number')} aria-describedby={describedBy('mobile_number', 'mobile-hint')} />
                   </div>
                   {fieldError('mobile_number') ?? <p id="mobile-hint" className="mt-1.5 text-xs text-[#7A867F]">For riders and restaurants to reach you about your orders.</p>}
                 </div>
@@ -128,10 +131,10 @@ export default function TouristSignUp({ form, onSubmit, onInvalid, error, onDism
                 <legend className={group}>Password</legend>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="min-w-0">
-                    <label className={label} htmlFor="password">Password</label>
+                    <label className={requiredLabel} htmlFor="password">Password</label>
                     <div className="relative">
                       <Lock className={icon} aria-hidden="true" />
-                      <input id="password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" {...register('password')} className={`${inputClass('password')} !pr-12`} placeholder="••••••••" aria-invalid={invalid('password')} aria-describedby={describedBy('password', 'password-rules')} />
+                      <input id="password" aria-required="true" type={showPassword ? 'text' : 'password'} autoComplete="new-password" {...register('password')} className={`${inputClass('password')} !pr-12`} placeholder="••••••••" aria-invalid={invalid('password')} aria-describedby={describedBy('password', 'password-rules')} />
                       <button
                         type="button"
                         onClick={() => setShowPassword((v) => !v)}
@@ -143,10 +146,10 @@ export default function TouristSignUp({ form, onSubmit, onInvalid, error, onDism
                     </div>
                   </div>
                   <div className="min-w-0">
-                    <label className={label} htmlFor="password_confirmation">Confirm password</label>
+                    <label className={requiredLabel} htmlFor="password_confirmation">Confirm password</label>
                     <div className="relative">
                       <Lock className={icon} aria-hidden="true" />
-                      <input id="password_confirmation" type={showPassword ? 'text' : 'password'} autoComplete="new-password" {...register('password_confirmation')} className={inputClass('password_confirmation')} placeholder="••••••••" aria-invalid={invalid('password_confirmation')} aria-describedby={describedBy('password_confirmation')} />
+                      <input id="password_confirmation" aria-required="true" type={showPassword ? 'text' : 'password'} autoComplete="new-password" {...register('password_confirmation')} className={inputClass('password_confirmation')} placeholder="••••••••" aria-invalid={invalid('password_confirmation')} aria-describedby={describedBy('password_confirmation')} />
                     </div>
                     {fieldError('password_confirmation')}
                   </div>

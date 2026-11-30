@@ -24,6 +24,7 @@ class AccessDeniedOnRefreshTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $businessOwner = User::create([
@@ -60,6 +61,7 @@ class AccessDeniedOnRefreshTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $businessOwner = User::create([
@@ -132,6 +134,7 @@ class AccessDeniedOnRefreshTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $loginResponse = $this->postJson('/api/login', [

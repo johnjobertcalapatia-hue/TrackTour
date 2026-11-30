@@ -39,6 +39,16 @@ class TokenOnlyAuth
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
+        if ($user instanceof \App\Models\User
+            && $user->requiresEmailVerification()
+            && ! $request->is('api/logout')) {
+            return response()->json([
+                'message' => 'Please verify your email address before accessing TrackTour.',
+                'email_verified' => false,
+                'requires_verification' => true,
+            ], 401);
+        }
+
         $user->withAccessToken($accessToken);
 
         // Force this user as the authenticated user on both the request and the Auth guard.

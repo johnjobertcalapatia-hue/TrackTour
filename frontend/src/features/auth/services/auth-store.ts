@@ -76,14 +76,16 @@ export const useAuthStore = create<AuthState>((set) => ({
     return data.user
   },
 
-register: async (formData: Record<string, unknown>) => {
-  const data = await post<AuthResponse>('/register', formData, {
-    timeout: 60000,
-  })
-  localStorage.setItem('auth_token', data.token)
-  set({ user: data.user, loading: false })
-  return data.user
-},
+  // The account is created only with the emailed code (otp_code in formData),
+  // so a successful registration is already verified and signed in.
+  register: async (formData: Record<string, unknown>) => {
+    const data = await post<AuthResponse>('/register', formData, {
+      timeout: 60000,
+    })
+    localStorage.setItem('auth_token', data.token)
+    set({ user: data.user, loading: false })
+    return data.user
+  },
 
   logout: async () => {
     const token = localStorage.getItem('auth_token')

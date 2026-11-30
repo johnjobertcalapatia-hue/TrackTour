@@ -50,6 +50,14 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->register(EventServiceProvider::class);
 
+        // SMS provider for one-time codes (config/sms.php). One instance per
+        // request so tests can read the in-memory provider's messages.
+        $this->app->singleton(\App\Services\Sms\SmsProvider::class, fn () => match (config('sms.driver')) {
+            'philsms' => new \App\Services\Sms\PhilSmsProvider,
+            'array' => new \App\Services\Sms\ArraySmsProvider,
+            default => new \App\Services\Sms\LogSmsProvider,
+        });
+
         // Repository Bindings
         $this->app->bind(UserRepositoryInterface::class, UserRepository::class);
         $this->app->bind(BusinessRepositoryInterface::class, BusinessRepository::class);

@@ -9,7 +9,9 @@ use App\Http\Resources\MunicipalityResource;
 use App\Models\ActivityLog;
 use App\Models\Municipality;
 use App\Models\User;
+use App\Rules\PhilippineMobileNumber;
 use App\Services\MunicipalScopeService;
+use App\Support\PhilippineMobile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -284,9 +286,11 @@ class AdminMunicipalityController extends Controller
             'first_name' => ['required', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'mobile_number' => ['nullable', 'string', 'max:20'],
+            // The registration format (S9-2); no D3 duplicate rule for this role.
+            'mobile_number' => ['nullable', 'string', 'max:20', PhilippineMobileNumber::forNewAccount(User::ROLE_TOURISM_OFFICE)],
             'password' => ['required', 'confirmed', Password::min(8)->letters()->numbers()],
         ]);
+        $validated['mobile_number'] = PhilippineMobile::normalize($validated['mobile_number'] ?? null);
 
         $user = DB::transaction(function () use ($validated, $municipality) {
             $user = User::create([

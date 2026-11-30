@@ -12,7 +12,7 @@ import { useAuthStore } from '@/features/auth/services/auth-store'
 
 function CurrentPath() {
   const location = useLocation()
-  return <p data-testid="current-path">{location.pathname}</p>
+  return <p data-testid="current-path">{location.pathname}{location.search}</p>
 }
 
 function renderLogin() {
@@ -21,6 +21,7 @@ function renderLogin() {
       <MemoryRouter initialEntries={['/login']}>
         <Routes>
           <Route path="*" element={<><LoginPage /><CurrentPath /></>} />
+          <Route path="/verify-email" element={<><p>Verify email page</p><CurrentPath /></>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -70,6 +71,20 @@ describe('login page', () => {
     expect(await screen.findByText('Account Locked')).toBeInTheDocument()
     expect(screen.getByText(/Locked - try again in 15:00/)).toBeInTheDocument()
     expect(screen.getByLabelText('Email')).toBeDisabled()
+  })
+
+  it('routes unverified tourist login attempts to the tokenless link verification page', async () => {
+    login.mockRejectedValue({
+      response: { data: { requires_verification: true, email_verified: false } },
+    })
+    renderLogin()
+
+    fillAndSubmit('tourist@gmail.com')
+
+    await waitFor(() => {
+      expect(screen.getByTestId('current-path')).toHaveTextContent('/verify-email?mode=link')
+    })
+    expect(screen.getByText('Verify email page')).toBeInTheDocument()
   })
 
   it('toggles password visibility', () => {

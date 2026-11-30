@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\Barangay;
 use App\Models\User;
+use App\Rules\PhilippineMobileNumber;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -31,7 +32,7 @@ class ProfileUpdateRequest extends FormRequest
             $rules['date_of_birth'] = ['required', 'date'];
             $rules['sex'] = ['nullable', 'string', Rule::in(User::SEX_OPTIONS)];
             $rules['nationality'] = ['required', 'string', Rule::in(User::NATIONALITIES)];
-            $rules['mobile_number'] = ['required', 'string', 'max:20'];
+            $rules['mobile_number'] = ['required', 'string', 'max:20', PhilippineMobileNumber::forUser($this->user())];
             $rules['barangay'] = [
                 'nullable',
                 'string',

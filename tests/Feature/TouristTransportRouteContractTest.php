@@ -36,6 +36,7 @@ class TouristTransportRouteContractTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         // Reconciled 2026-11-16 (AGENTS.md §12): the estimate lists fares only

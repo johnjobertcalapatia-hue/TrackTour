@@ -1,5 +1,6 @@
 import { del, get, post } from '@/shared/services/api'
 import type { FormDraftData, ServerFormDraft } from '@/shared/types'
+import { stripSensitiveFields } from '@/shared/services/draft-storage'
 
 export async function fetchServerDraft(draftKey: string): Promise<FormDraftData | null> {
   try {
@@ -9,7 +10,7 @@ export async function fetchServerDraft(draftKey: string): Promise<FormDraftData 
       version: draft.version,
       lastSaved: new Date(draft.updated_at).getTime(),
       formId: draft.form_id,
-      fields: draft.fields,
+      fields: stripSensitiveFields((draft.fields ?? {}) as Record<string, unknown>),
       uiState: draft.ui_state ?? undefined,
     }
   } catch {
@@ -26,7 +27,7 @@ export async function saveServerDraft(
     await post('/drafts', {
       draft_key: draftKey,
       form_id: formId,
-      fields: data.fields,
+      fields: stripSensitiveFields((data.fields ?? {}) as Record<string, unknown>),
       ui_state: data.uiState ?? null,
       version: data.version,
     })

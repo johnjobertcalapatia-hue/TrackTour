@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Staff;
 use App\Models\StaffActivityLog;
+use App\Rules\PhilippineMobileNumber;
 use App\Services\StaffAccess;
+use App\Support\PhilippineMobile;
 use App\Support\StaffPermissions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,13 +44,17 @@ class StaffProfileController extends Controller
     {
         $staff = $this->staff($request);
         $validated = $request->validate([
-            'mobile_number' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+()\-\s]*$/'],
+            // The registration format (S9-2). Staff have no D3 duplicate rule;
+            // a change clears mobile_verified_at (UserProfile).
+            'mobile_number' => ['nullable', 'string', 'max:20', new PhilippineMobileNumber(
+                $staff->user->role,
+                $staff->user_id,
+                $staff->mobile_number ?? $staff->user->profile?->mobile_number,
+            )],
             'address' => ['nullable', 'string', 'max:500'],
-        ], [
-            'mobile_number.regex' => 'Use digits only, e.g. 09171234567.',
         ]);
 
-        $mobile = ($validated['mobile_number'] ?? null) ?: null;
+        $mobile = PhilippineMobile::normalize(($validated['mobile_number'] ?? null) ?: null);
         $address = ($validated['address'] ?? null) ?: null;
 
         DB::transaction(function () use ($staff, $mobile, $address) {

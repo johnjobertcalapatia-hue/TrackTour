@@ -69,6 +69,7 @@ class TouristTransportContractTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         // Reconciled 2026-11-16 (AGENTS.md §12): tourists can book only vehicle
@@ -385,6 +386,7 @@ class TouristTransportContractTest extends TestCase
         $other = User::create([
             'name' => 'Other Tourist', 'email' => 'contract-other-tourist@example.com', 'password' => Hash::make('Password123!'),
             'role' => 'tourist', 'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
         $this->getJson('/api/tourist/transport/active', $this->authHeaders($other))->assertOk()->assertJsonPath('data', null);
         $this->postJson('/api/tourist/transport/book', $this->bookPayload(), $this->authHeaders($other))->assertCreated();
@@ -469,6 +471,7 @@ class TouristTransportContractTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $this->getJson('/api/tourist/transport/trip/'.$order->id.'/status', $this->authHeaders($intruder))
@@ -535,6 +538,7 @@ class TouristTransportContractTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $this->postJson('/api/tourist/transport/trip/'.$order->id.'/cancel', [], $this->authHeaders($intruder))
@@ -748,6 +752,7 @@ class TouristTransportContractTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $this->postJson('/api/tourist/transport/trip/'.$order->id.'/rate', [

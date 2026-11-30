@@ -6,6 +6,7 @@ use App\Models\TouristDestination;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 /**
@@ -93,7 +94,8 @@ class Phase2RoleAuthorizationTest extends TestCase
 
     public function test_public_registration_still_allows_tourist(): void
     {
-        $email = Str::lower('tourist.'.Str::random(8)).'@example.com';
+        Mail::fake();
+        $email = Str::lower('tourist.'.Str::random(8)).'@gmail.com';
 
         $this->postJson('/api/register', [
             'email' => $email,
@@ -104,6 +106,8 @@ class Phase2RoleAuthorizationTest extends TestCase
             'last_name' => 'Tourist',
             'date_of_birth' => '1995-06-15',
             'mobile_number' => '09170001111',
+            'otp_code' => $this->registrationCode($email),
+            'mobile_otp_code' => $this->mobileCode('09170001111'),
         ])->assertCreated();
 
         $this->assertDatabaseHas('users', ['email' => $email, 'role' => 'tourist']);

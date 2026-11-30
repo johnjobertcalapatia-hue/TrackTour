@@ -2,27 +2,22 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { FieldErrors, UseFormReturn } from 'react-hook-form'
 import {
-  ArrowLeft, ArrowRight, BarChart3, Calendar, Check, Circle, ClipboardList, Eye, EyeOff, FileText, IdCard, Loader2, Lock, Mail, MapPin, Pencil, Phone, Upload, User, Users, Wallet,
+  ArrowLeft, ArrowRight, BarChart3, Calendar, Check, Circle, ClipboardList, Eye, EyeOff, FileText, IdCard, Loader2, Lock, Mail, Pencil, Phone, Upload, User, Users, Wallet,
 } from 'lucide-react'
 import { Alert } from '@/shared/components/Alert'
 import AuthBrandPanel, { AUTH_FONT } from './AuthBrandPanel'
+import { MINIMUM_AGE, REQUIRED_LABEL, latestBirthdate, withNameCase } from '@/features/auth/services/registration-rules'
+import { formatPhAddress, type AddressMunicipality } from '@/features/auth/services/ph-address'
+import PhAddressFields from './PhAddressFields'
 
 export type IdFileKind = 'front' | 'back' | 'selfie'
-
-interface Municipality {
-  id: number
-  name: string
-  barangays: { id: number; name: string }[]
-}
 
 interface Props {
   // RegisterPage's form (business owner schema); typed loosely because it is shared by every role.
   form: UseFormReturn<any>
   step: number
   onStepChange: (step: number) => void
-  municipalities: Municipality[]
-  selectedMunicipality?: Municipality
-  addressPrefix: string
+  municipalities: AddressMunicipality[]
   nationalities: string[]
   files: Record<IdFileKind, File | null>
   onFile: (kind: IdFileKind, file: File | null) => void
@@ -34,11 +29,18 @@ interface Props {
 
 const STEPS = [
   { title: 'About you', fields: ['first_name', 'middle_name', 'last_name', 'date_of_birth', 'sex', 'nationality', 'email', 'mobile_number'] },
-  { title: 'Address', fields: ['municipality_id', 'barangay', 'house_no_street'] },
+  { title: 'Address', fields: ['province', 'municipality_id', 'barangay', 'house_number', 'street', 'zip_code'] },
   { title: 'ID check', fields: ['government_id_type', 'government_id_number'] },
   { title: 'Password', fields: ['password', 'password_confirmation'] },
   { title: 'Review', fields: [] },
 ] as const
+
+/** Fields the owner must fill in (shown with a red *). */
+const OWNER_REQUIRED = new Set([
+  'first_name', 'last_name', 'date_of_birth', 'sex', 'nationality', 'email', 'mobile_number',
+  'province', 'municipality_id', 'barangay', 'street', 'government_id_type', 'government_id_number',
+  'password', 'password_confirmation',
+])
 
 /** What the owner portal offers (left panel). */
 const OWNER_HIGHLIGHTS = [
@@ -74,7 +76,7 @@ export const PASSWORD_RULES: { label: string; test: (v: string) => boolean }[] =
  * whole form and the submission stay RegisterPage's.
  */
 export default function BusinessOwnerSignUp(props: Props) {
-  const { form, step, onStepChange, municipalities, selectedMunicipality, addressPrefix, nationalities, files, onFile, onSubmit, onInvalid, error, onDismissError } = props
+  const { form, step, onStepChange, municipalities, nationalities, files, onFile, onSubmit, onInvalid, error, onDismissError } = props
   const { register, handleSubmit, watch, trigger, formState: { errors, isSubmitting } } = form
   const [showPassword, setShowPassword] = useState(false)
   const [fileErrors, setFileErrors] = useState<Partial<Record<IdFileKind, string>>>({})
@@ -84,6 +86,7 @@ export default function BusinessOwnerSignUp(props: Props) {
   const err = (name: string) => (errors as Record<string, { message?: string } | undefined>)[name]?.message
   const fieldError = (name: string) => (err(name) ? <p id={`${name}-error`} className="mt-1.5 text-xs text-red-600">{err(name)}</p> : null)
   const a11y = (name: string, hint?: string) => ({
+    'aria-required': OWNER_REQUIRED.has(name) || undefined,
     'aria-invalid': Boolean(err(name)),
     'aria-describedby': [err(name) ? `${name}-error` : null, hint].filter(Boolean).join(' ') || undefined,
   })
@@ -177,48 +180,49 @@ export default function BusinessOwnerSignUp(props: Props) {
             {error && <Alert type="error" message={error} onDismiss={onDismissError} />}
 
             <form onSubmit={handleSubmit(submit, onInvalid)} noValidate className="space-y-6">
+              <p className="text-xs text-[#7A867F]">Fields marked <span className="font-semibold text-red-600">*</span> are required.</p>
               {step === 1 && (
                 <fieldset className="space-y-4">
                   <legend className="sr-only">About you</legend>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="First name" htmlFor="first_name" error={fieldError('first_name')}>
+                    <Field required label="First name" htmlFor="first_name" error={fieldError('first_name')}>
                       <div className="relative"><User className={icon} aria-hidden="true" />
-                        <input id="first_name" autoComplete="given-name" {...register('first_name')} className={inputClass('first_name')} placeholder="Juan" {...a11y('first_name')} /></div>
+                        <input id="first_name" autoComplete="given-name" {...withNameCase(register('first_name'))} className={inputClass('first_name')} placeholder="Juan" {...a11y('first_name')} /></div>
                     </Field>
                     <Field label={<>Middle name <span className="font-normal text-[#7A867F]">(optional)</span></>} htmlFor="middle_name">
-                      <input id="middle_name" autoComplete="additional-name" {...register('middle_name')} className={inputClass('middle_name', false)} placeholder="Santos" />
+                      <input id="middle_name" autoComplete="additional-name" {...withNameCase(register('middle_name'))} className={inputClass('middle_name', false)} placeholder="Santos" />
                     </Field>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Last name" htmlFor="last_name" error={fieldError('last_name')}>
+                    <Field required label="Last name" htmlFor="last_name" error={fieldError('last_name')}>
                       <div className="relative"><User className={icon} aria-hidden="true" />
-                        <input id="last_name" autoComplete="family-name" {...register('last_name')} className={inputClass('last_name')} placeholder="Dela Cruz" {...a11y('last_name')} /></div>
+                        <input id="last_name" autoComplete="family-name" {...withNameCase(register('last_name'))} className={inputClass('last_name')} placeholder="Dela Cruz" {...a11y('last_name')} /></div>
                     </Field>
-                    <Field label="Birthdate" htmlFor="date_of_birth" error={fieldError('date_of_birth')}>
+                    <Field required label="Birthdate" htmlFor="date_of_birth" error={fieldError('date_of_birth')}>
                       <div className="relative"><Calendar className={icon} aria-hidden="true" />
-                        <input id="date_of_birth" type="date" autoComplete="bday" {...register('date_of_birth')} className={inputClass('date_of_birth')} {...a11y('date_of_birth')} /></div>
+                        <input id="date_of_birth" type="date" max={latestBirthdate(MINIMUM_AGE.business_owner)} autoComplete="bday" {...register('date_of_birth')} className={inputClass('date_of_birth')} {...a11y('date_of_birth')} /></div>
                     </Field>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Sex" htmlFor="sex" error={fieldError('sex')}>
+                    <Field required label="Sex" htmlFor="sex" error={fieldError('sex')}>
                       <select id="sex" {...register('sex')} className={inputClass('sex', false)} {...a11y('sex')}>
                         <option value="">Select</option>
                         <option value="male">Male</option>
                         <option value="female">Female</option>
                       </select>
                     </Field>
-                    <Field label="Nationality" htmlFor="nationality" error={fieldError('nationality')}>
+                    <Field required label="Nationality" htmlFor="nationality" error={fieldError('nationality')}>
                       <select id="nationality" {...register('nationality')} className={inputClass('nationality', false)} {...a11y('nationality')}>
                         <option value="">Select</option>
                         {nationalities.map((n) => <option key={n} value={n}>{n}</option>)}
                       </select>
                     </Field>
                   </div>
-                  <Field label="Email" htmlFor="email" error={fieldError('email') ?? <p id="email-hint" className="mt-1.5 text-xs text-[#7A867F]">We&apos;ll send a code to verify it, and email you when you&apos;re approved.</p>}>
+                  <Field required label="Email" htmlFor="email" error={fieldError('email') ?? <p id="email-hint" className="mt-1.5 text-xs text-[#7A867F]">We&apos;ll send a code to verify it, and email you when you&apos;re approved.</p>}>
                     <div className="relative"><Mail className={icon} aria-hidden="true" />
                       <input id="email" type="email" autoComplete="email" {...register('email')} className={inputClass('email')} placeholder="you@example.com" {...a11y('email', 'email-hint')} /></div>
                   </Field>
-                  <Field label="Mobile number" htmlFor="mobile_number" error={fieldError('mobile_number')}>
+                  <Field required label="Mobile number" htmlFor="mobile_number" error={fieldError('mobile_number')}>
                     <div className="relative"><Phone className={icon} aria-hidden="true" />
                       <input id="mobile_number" type="tel" inputMode="tel" autoComplete="tel" {...register('mobile_number')} className={inputClass('mobile_number')} placeholder="09XX XXX XXXX" {...a11y('mobile_number')} /></div>
                   </Field>
@@ -228,24 +232,7 @@ export default function BusinessOwnerSignUp(props: Props) {
               {step === 2 && (
                 <fieldset className="space-y-4">
                   <legend className="sr-only">Address</legend>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Municipality" htmlFor="municipality_id" error={fieldError('municipality_id')}>
-                      <select id="municipality_id" {...register('municipality_id')} className={inputClass('municipality_id', false)} {...a11y('municipality_id')}>
-                        <option value="">Select</option>
-                        {municipalities.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Barangay" htmlFor="barangay" error={fieldError('barangay')}>
-                      <select id="barangay" {...register('barangay')} disabled={!selectedMunicipality} className={inputClass('barangay', false)} {...a11y('barangay')}>
-                        <option value="">{selectedMunicipality ? 'Select' : 'Choose a municipality first'}</option>
-                        {selectedMunicipality?.barangays.map((b) => <option key={b.id} value={b.name}>{b.name}</option>)}
-                      </select>
-                    </Field>
-                  </div>
-                  <Field label="Complete address" htmlFor="house_no_street" error={fieldError('house_no_street') ?? (addressPrefix ? <p id="address-hint" className="mt-1.5 text-xs text-[#5B6A60]">Starts with <span className="font-semibold text-[#0B5D2E]">{addressPrefix}</span>add your street, sitio or house number.</p> : null)}>
-                    <div className="relative"><MapPin className={icon} aria-hidden="true" />
-                      <input id="house_no_street" autoComplete="street-address" {...register('house_no_street')} className={inputClass('house_no_street')} placeholder="Street, sitio, house number" {...a11y('house_no_street', addressPrefix ? 'address-hint' : undefined)} /></div>
-                  </Field>
+                  <PhAddressFields form={form} municipalities={municipalities} barangayField="barangay" idPrefix="owner" />
                 </fieldset>
               )}
 
@@ -254,13 +241,13 @@ export default function BusinessOwnerSignUp(props: Props) {
                   <legend className="sr-only">ID check</legend>
                   <p className="rounded-2xl bg-[#F6F8F4] p-3 text-xs text-[#5B6A60]">The Tourism Office checks your ID before approving your account. Photos or scans: JPG, PNG or PDF, up to 5 MB each.</p>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="ID type" htmlFor="government_id_type" error={fieldError('government_id_type')}>
+                    <Field required label="ID type" htmlFor="government_id_type" error={fieldError('government_id_type')}>
                       <select id="government_id_type" {...register('government_id_type')} className={inputClass('government_id_type', false)} {...a11y('government_id_type')}>
                         <option value="">Select</option>
                         {ID_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                       </select>
                     </Field>
-                    <Field label="ID number" htmlFor="government_id_number" error={fieldError('government_id_number')}>
+                    <Field required label="ID number" htmlFor="government_id_number" error={fieldError('government_id_number')}>
                       <div className="relative"><IdCard className={icon} aria-hidden="true" />
                         <input id="government_id_number" {...register('government_id_number')} className={inputClass('government_id_number')} placeholder="As printed on the ID" {...a11y('government_id_number')} /></div>
                     </Field>
@@ -277,7 +264,7 @@ export default function BusinessOwnerSignUp(props: Props) {
                 <fieldset className="space-y-4">
                   <legend className="sr-only">Password</legend>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Password" htmlFor="password">
+                    <Field required label="Password" htmlFor="password">
                       <div className="relative"><Lock className={icon} aria-hidden="true" />
                         <input id="password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" {...register('password')} className={`${inputClass('password')} !pr-12`} placeholder="••••••••" {...a11y('password', 'password-rules')} />
                         <button type="button" onClick={() => setShowPassword((v) => !v)} aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -286,7 +273,7 @@ export default function BusinessOwnerSignUp(props: Props) {
                         </button>
                       </div>
                     </Field>
-                    <Field label="Confirm password" htmlFor="password_confirmation" error={fieldError('password_confirmation')}>
+                    <Field required label="Confirm password" htmlFor="password_confirmation" error={fieldError('password_confirmation')}>
                       <div className="relative"><Lock className={icon} aria-hidden="true" />
                         <input id="password_confirmation" type={showPassword ? 'text' : 'password'} autoComplete="new-password" {...register('password_confirmation')} className={inputClass('password_confirmation')} placeholder="••••••••" {...a11y('password_confirmation')} /></div>
                     </Field>
@@ -318,7 +305,14 @@ export default function BusinessOwnerSignUp(props: Props) {
                       ['Mobile', watch('mobile_number')],
                     ]} />
                   <ReviewGroup title="Address" onEdit={() => onStepChange(2)}
-                    rows={[['Municipality', muni?.name ?? ''], ['Barangay', watch('barangay')], ['Address', watch('house_no_street')]]} />
+                    rows={[['Municipality', muni?.name ?? ''], ['Barangay', watch('barangay')], ['Address', formatPhAddress({
+                      houseNumber: watch('house_number'),
+                      street: watch('street'),
+                      barangay: watch('barangay'),
+                      municipality: muni?.name,
+                      province: watch('province'),
+                      zip: watch('zip_code'),
+                    })]]} />
                   <ReviewGroup title="ID check" onEdit={() => onStepChange(3)}
                     rows={[
                       ['ID', [idType, watch('government_id_number')].filter(Boolean).join(' · ')],
@@ -378,10 +372,11 @@ export default function BusinessOwnerSignUp(props: Props) {
   )
 }
 
-export function Field({ label, htmlFor, error, children }: { label: ReactNode; htmlFor: string; error?: ReactNode; children: ReactNode }) {
+/** A labelled field; `required` adds a red * after the label (the input sets aria-required itself). */
+export function Field({ label, htmlFor, error, children, required = false }: { label: ReactNode; htmlFor: string; error?: ReactNode; children: ReactNode; required?: boolean }) {
   return (
     <div className="min-w-0">
-      <label className="mb-1.5 block text-sm font-semibold text-[#14351F]" htmlFor={htmlFor}>{label}</label>
+      <label className={`mb-1.5 block text-sm font-semibold text-[#14351F] ${required ? REQUIRED_LABEL : ''}`} htmlFor={htmlFor}>{label}</label>
       {children}
       {error}
     </div>
@@ -403,7 +398,7 @@ function IdFileField({ kind, title, required = false, file, error, onPick }: {
 
   return (
     <div className="min-w-0">
-      <p className="mb-1.5 text-sm font-semibold text-[#14351F]">{title} {!required && <span className="font-normal text-[#7A867F]">(optional)</span>}</p>
+      <p className={`mb-1.5 text-sm font-semibold text-[#14351F] ${required ? REQUIRED_LABEL : ''}`}>{title} {!required && <span className="font-normal text-[#7A867F]">(optional)</span>}</p>
       <label htmlFor={id} className={`flex h-36 w-full cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed transition ${error ? 'border-red-300 bg-red-50/40' : file ? 'border-[#2E8B57] bg-[#F6F8F4]' : 'border-[#D7E8DB] hover:border-[#2E8B57] hover:bg-[#F6F8F4]'}`}>
         <input
           id={id}

@@ -24,6 +24,7 @@ import {
 import LoginPage from '@/features/auth/pages/LoginPage'
 import RegisterPage from '@/features/auth/pages/RegisterPage'
 import RiderRegisterPage from '@/features/auth/pages/RiderRegisterPage'
+import RegisterVerifyPage from '@/features/auth/pages/RegisterVerifyPage'
 
 // Non-dashboard public pages
 import LandingPage from '@/pages/LandingPage'
@@ -434,6 +435,8 @@ export default function App() {
           <Route path="/explore/municipality/:id" element={<LandingMunicipalityPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          {/* Step two of the tourist and business owner sign-ups: the emailed code. */}
+          <Route path="/register/verify" element={<RegisterVerifyPage />} />
           <Route path="/register/rider" element={<RiderRegisterPage />} />
           {/* Role selection removed: sign-up goes straight to tourist registration. */}
           <Route path="/role-selection" element={<Navigate to="/register?role=tourist" replace />} />

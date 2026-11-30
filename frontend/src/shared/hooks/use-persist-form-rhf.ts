@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { FieldValues, UseFormReturn } from 'react-hook-form'
 import type { FormDraftUiState } from '@/shared/types'
-import { getLocalDraft, removeLocalDraft, saveLocalDraft } from '@/shared/services/draft-storage'
+import { getLocalDraft, removeLocalDraft, saveLocalDraft, stripSensitiveFields } from '@/shared/services/draft-storage'
 import { deleteServerDraft, fetchServerDraft, saveServerDraft } from '@/shared/services/draft-api'
 
 const DEBOUNCE_MS = 500
@@ -28,9 +28,11 @@ export function usePersistFormRHF<T extends FieldValues>({
   const clearedRef = useRef(false)
 
   const doSave = useCallback(
-    (values: Record<string, unknown>) => {
+    (allValues: Record<string, unknown>) => {
       if (saveInFlight.current) return
       saveInFlight.current = true
+      // Passwords and one-time codes are never saved, locally or on the server.
+      const values = stripSensitiveFields(allValues)
 
       saveLocalDraft(draftKey, {
         version: 1,
@@ -80,7 +82,9 @@ export function usePersistFormRHF<T extends FieldValues>({
       if (cancelled || !restored) return
       if (clearedRef.current) return
 
-      form.reset(restored.fields as T, { keepDefaultValues: true })
+      // Merge over the current values so fields left out of the draft (such
+      // as passwords) keep their defaults instead of becoming undefined.
+      form.reset({ ...form.getValues(), ...stripSensitiveFields(restored.fields as Record<string, unknown>) } as T, { keepDefaultValues: true })
       onRestoredRef.current?.()
     }
 

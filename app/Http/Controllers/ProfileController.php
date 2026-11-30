@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Models\User;
+use App\Support\PhilippineMobile;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,8 +30,15 @@ class ProfileController extends Controller
                 'barangay', 'house_no_street', 'zip_code',
             ]);
 
+            if (isset($profileData['mobile_number'])) {
+                $profileData['mobile_number'] = PhilippineMobile::normalize($profileData['mobile_number']);
+            }
+
+            // Through the model, not profile()->update(): a query-builder
+            // update skips the UserProfile event that clears
+            // mobile_verified_at when the number changes (S9-2).
             if ($user->profile) {
-                $user->profile()->update($profileData);
+                $user->profile->update($profileData);
             }
 
             foreach (['valid_id_front', 'valid_id_back', 'selfie_holding_id'] as $field) {

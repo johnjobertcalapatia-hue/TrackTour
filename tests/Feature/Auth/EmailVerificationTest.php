@@ -28,7 +28,7 @@ class EmailVerificationTest extends TestCase
         $this->user = User::create([
             'email' => 'tourist@example.com',
             'password' => Hash::make('Password123!'),
-            'role' => 'tourist',
+            'role' => User::ROLE_BUSINESS_OWNER,
             'account_status' => 'approved',
         ]);
         $this->token = $this->user->createToken('test-token')->plainTextToken;
@@ -66,12 +66,23 @@ class EmailVerificationTest extends TestCase
 
     public function test_resend_is_rate_limited_without_sending_a_second_code(): void
     {
+        // The cooldown counts whole seconds on the real clock: frozen, so a
+        // second boundary between the two requests cannot make it read 59
+        // (it failed about 1 run in 13 that way, alone or in the full suite).
+        $this->freezeSecond();
         $this->authenticatedRequest()->postJson('/api/email/verification-notification')->assertOk();
 
         $this->authenticatedRequest()
             ->postJson('/api/email/verification-notification')
             ->assertOk()
             ->assertJsonPath('data.retry_after', EmailVerificationOtpService::RESEND_COOLDOWN_SECONDS);
+
+        // It counts down as time passes, still without sending.
+        $this->travel(1)->seconds();
+        $this->authenticatedRequest()
+            ->postJson('/api/email/verification-notification')
+            ->assertOk()
+            ->assertJsonPath('data.retry_after', EmailVerificationOtpService::RESEND_COOLDOWN_SECONDS - 1);
 
         Mail::assertSent(EmailVerificationOtpMail::class, 1);
     }
