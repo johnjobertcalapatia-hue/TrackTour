@@ -66,6 +66,12 @@ return [
             'transport' => 'resend',
         ],
 
+        // Brevo HTTPS API (registered in AppServiceProvider). For hosts that
+        // block outbound SMTP, such as Railway's Hobby plan.
+        'brevo' => [
+            'transport' => 'brevo',
+        ],
+
         'sendmail' => [
             'transport' => 'sendmail',
             'path' => env('MAIL_SENDMAIL_PATH', '/usr/sbin/sendmail -bs -i'),
