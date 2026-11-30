@@ -156,7 +156,7 @@ describe('Explore → Map view', () => {
     expect(inPanel!.compareDocumentPosition(screen.getByRole('heading', { name: 'Explore places' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Phones: floating at the top left of the map.
     expect(floating!.className).toContain('shadow-md')
-    expect(floating!.parentElement!.className).toContain('top-3 left-3')
+    expect(floating!.parentElement!.className).toContain('top-5 left-5')
     expect(floating!.parentElement!.className).toContain('sm:hidden')
 
     fireEvent.click(within(inPanel!).getByRole('link', { name: 'Businesses' }))

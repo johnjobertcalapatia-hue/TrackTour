@@ -66,7 +66,7 @@ describe('Tourist map uses the layer tile instead of the dropdown', () => {
     const tile = await screen.findByRole('button', { name: 'Switch to satellite view' })
     // Positioned by the map-controls column it shares with "Show my location".
     expect(tile.parentElement!.className).toContain('top-3')
-    expect(tile.parentElement!.className).toContain('right-3')
+    expect(tile.parentElement!.className).toContain('right-5')
     // Tile is inside the map area (same container as the map), not in the filter bar.
     expect(tile.parentElement!.parentElement).toBe(screen.getByTestId('map').parentElement!.parentElement)
     expect(screen.getByTestId('tiles').getAttribute('data-url')).toContain('openstreetmap')
