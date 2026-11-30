@@ -73,8 +73,13 @@ describe('owner sidebar by business type', () => {
     expect(names).toContain('Attraction')
   })
 
-  it('a hotel keeps its own rooms section', () => {
-    expect(labels(9, [{ id: 9, category: 'Hotel', module_codes: ['room_management', 'reservation_management', 'promotions'] }])).toEqual(expect.arrayContaining(['Room Management', 'Reservations', 'Deals & Posts']))
+  it('a hotel keeps its own rooms section (Hotels Phase 1: room types, not the food menu pages)', () => {
+    const hotel = labels(9, [{ id: 9, category: 'Hotel', module_codes: ['room_management', 'reservation_management', 'promotions', 'check_in_out'] }])
+    expect(hotel).toEqual(expect.arrayContaining(['Room Types', 'Reservations', 'Deals & Posts']))
+    expect(hotel).not.toContain('Room Management')
+    expect(hotel).not.toContain('Room Categories')
+    expect(hotel).not.toContain('Check-in / Check-out')
+    expect(hotel).not.toContain('Cottages & Offerings')
   })
 })
 

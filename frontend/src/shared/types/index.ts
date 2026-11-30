@@ -79,6 +79,10 @@ export interface Booking {
   user_id: number
   customer_name: string
   booking_type: string
+  /** Hotels Phase 1: 'hotel' or 'resort' when the reservation engine took it. */
+  business_kind?: 'hotel' | 'resort' | null
+  /** What lists and reports show: booking_type, or 'hotel' for a hotel stay. */
+  type_label?: string
   status: 'pending' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled'
   check_in_date: string | null
   check_out_date: string | null
@@ -233,6 +237,7 @@ export interface Notification {
   type: string
   title: string
   message: string
+  data?: Record<string, unknown> | null
   read_at: string | null
   created_at: string
 }

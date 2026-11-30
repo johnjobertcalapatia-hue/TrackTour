@@ -191,9 +191,12 @@ Route::prefix('tourist')->group(function () {
     Route::get('/explore/{business}', [ExploreController::class, 'show']);
     Route::get('/explore/{business}/reviews', [ExploreController::class, 'reviews'])->whereNumber('business')->middleware('throttle:60,1');
     // Resort reservations Stage 6: availability calendar of a resort's published offerings.
-    Route::get('/resorts/{business}/availability', [\App\Http\Controllers\ResortAvailabilityController::class, 'show'])->whereNumber('business')->middleware('throttle:60,1');
+    // Each reservation route counts against its own limit (third throttle argument = key
+    // prefix): without it, every plain throttle shares one counter per user / IP, so
+    // browsing quotes used up the 10 reservations a minute (2026-11-30).
+    Route::get('/resorts/{business}/availability', [\App\Http\Controllers\ResortAvailabilityController::class, 'show'])->whereNumber('business')->middleware('throttle:60,1,resort-availability');
     // Resort reservations Stage 7: price a stay (read-only, no login needed).
-    Route::post('/resorts/{business}/quote', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'quote'])->whereNumber('business')->middleware('throttle:60,1');
+    Route::post('/resorts/{business}/quote', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'quote'])->whereNumber('business')->middleware('throttle:60,1,resort-quote');
 
     // Food
     Route::get('/food', [FoodController::class, 'index']);
@@ -306,9 +309,9 @@ Route::middleware('token.only')->group(function () {
         Route::post('/booking/{business}', [BookingController::class, 'store']);
         Route::post('/booking/{id}/cancel', [BookingController::class, 'cancel']);
         // Resort reservations Stage 7: reserve (pay at the resort), view, cancel before check-in.
-        Route::post('/resorts/{business}/reservations', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'store'])->whereNumber('business')->middleware('throttle:10,1');
+        Route::post('/resorts/{business}/reservations', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'store'])->whereNumber('business')->middleware('throttle:10,1,resort-reserve');
         Route::get('/reservations/{booking}', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'show'])->whereNumber('booking');
-        Route::post('/reservations/{booking}/cancel', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'cancel'])->whereNumber('booking')->middleware('throttle:20,1');
+        Route::post('/reservations/{booking}/cancel', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'cancel'])->whereNumber('booking')->middleware('throttle:20,1,resort-cancel');
 
         // Transport
         Route::get('/transport', [TransportController::class, 'index']);
@@ -439,6 +442,13 @@ Route::middleware('token.only')->group(function () {
             // Resort reservations Stage 7: the resort's cancellation policy
             Route::get('/businesses/{business}/resort-policy', [\App\Http\Controllers\ResortPolicyController::class, 'show']);
             Route::put('/businesses/{business}/resort-policy', [\App\Http\Controllers\ResortPolicyController::class, 'update'])->middleware('throttle:30,1');
+            // Hotels Phase 2: physical rooms and their maintenance / out-of-order dates
+            Route::get('/businesses/{business}/hotel-rooms', [\App\Http\Controllers\HotelRoomController::class, 'index']);
+            Route::post('/businesses/{business}/hotel-rooms', [\App\Http\Controllers\HotelRoomController::class, 'store'])->middleware('throttle:30,1,hotel-rooms');
+            Route::put('/businesses/{business}/hotel-rooms/{room}', [\App\Http\Controllers\HotelRoomController::class, 'update'])->whereNumber('room')->middleware('throttle:60,1,hotel-rooms-update');
+            Route::delete('/businesses/{business}/hotel-rooms/{room}', [\App\Http\Controllers\HotelRoomController::class, 'destroy'])->whereNumber('room');
+            Route::post('/businesses/{business}/hotel-rooms/{room}/maintenance', [\App\Http\Controllers\HotelRoomController::class, 'maintenanceStore'])->whereNumber('room')->middleware('throttle:30,1,hotel-room-maintenance');
+            Route::delete('/businesses/{business}/hotel-room-maintenance/{maintenance}', [\App\Http\Controllers\HotelRoomController::class, 'maintenanceDestroy'])->whereNumber('maintenance');
             Route::put('/businesses/{business}/payment-methods', [BusinessOwnerBusinessManageController::class, 'updatePaymentMethods']);
             Route::get('/businesses/{business}/payments', [BusinessOwnerPaymentController::class, 'index']);
             Route::get('/businesses/{business}/payments/{order}', [BusinessOwnerPaymentController::class, 'show']);
@@ -510,6 +520,11 @@ Route::middleware('token.only')->group(function () {
             Route::get('/bookings', [BusinessOwnerBookingController::class, 'index']);
             Route::get('/bookings/{booking}', [BusinessOwnerBookingController::class, 'show']);
             Route::patch('/bookings/{id}/status', [BusinessOwnerBookingManageController::class, 'updateStatus']);
+            // Hotels Phase 3: physical rooms for a confirmed hotel reservation (own throttle keys).
+            Route::get('/bookings/{booking}/rooms', [\App\Http\Controllers\HotelRoomAssignmentController::class, 'show'])->whereNumber('booking');
+            Route::put('/bookings/{booking}/rooms', [\App\Http\Controllers\HotelRoomAssignmentController::class, 'update'])->whereNumber('booking')->middleware('throttle:60,1,hotel-room-assign');
+            Route::post('/bookings/{booking}/rooms/auto', [\App\Http\Controllers\HotelRoomAssignmentController::class, 'auto'])->whereNumber('booking')->middleware('throttle:30,1,hotel-room-auto');
+            Route::delete('/bookings/{booking}/rooms/{item}', [\App\Http\Controllers\HotelRoomAssignmentController::class, 'destroy'])->whereNumber('booking')->whereNumber('item')->middleware('throttle:60,1,hotel-room-unassign');
 
             // Promotions
             Route::get('/promotions', [BusinessOwnerPromotionController::class, 'index']);

@@ -150,6 +150,11 @@ const BusinessOwnerMenuEdit = lazy_(() => import('@/features/business-owner/page
 const BusinessOwnerResortProfile = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerResortProfile'))
 const BusinessOwnerResortOfferings = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerResortOfferings'))
 const BusinessOwnerResortOfferingForm = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerResortOfferingForm'))
+// Hotels Phase 1: room types (separate from the resort offering screens).
+const BusinessOwnerHotelRoomTypes = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerHotelRoomTypes'))
+const BusinessOwnerHotelRoomTypeForm = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerHotelRoomTypeForm'))
+// Hotels Phase 2: physical rooms and maintenance.
+const BusinessOwnerHotelRooms = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerHotelRooms'))
 const BusinessOwnerFoodCreate = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerFoodCreate'))
 const BusinessOwnerOrders = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerOrders'))
 const BusinessOwnerOrderShow = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerOrderShow'))
@@ -627,6 +632,10 @@ export default function App() {
             <Route path="resort/offerings" element={<BusinessOwnerResortOfferings />} />
             <Route path="resort/offerings/new" element={<BusinessOwnerResortOfferingForm />} />
             <Route path="resort/offerings/:offeringId/edit" element={<BusinessOwnerResortOfferingForm />} />
+            <Route path="hotel/room-types" element={<BusinessOwnerHotelRoomTypes />} />
+            <Route path="hotel/room-types/new" element={<BusinessOwnerHotelRoomTypeForm />} />
+            <Route path="hotel/room-types/:offeringId/edit" element={<BusinessOwnerHotelRoomTypeForm />} />
+            <Route path="hotel/rooms" element={<BusinessOwnerHotelRooms />} />
             <Route path="food/create" element={<BusinessOwnerFoodCreate />} />
             <Route path="orders" element={<BusinessOwnerOrders />} />
             <Route path="orders/:id" element={<BusinessOwnerOrderShow />} />

@@ -236,11 +236,18 @@ class StaysController extends Controller
     private static function offeringSummary(Business $b): array
     {
         $published = $b->resortOfferings;
-        $cottageUnits = $published->where('category', 'cottage')->where('inventory_mode', 'units')->sum('inventory_quantity');
+        // Hotels Phase 1: a hotel shows its nightly room types only (as on its page), never cottages.
+        $hotel = \App\Services\ResortClassificationService::isHotel($b);
+        if ($hotel) {
+            $published = $published->filter(fn ($o) => $o->category === 'room' && $o->booking_mode === 'overnight'
+                && $o->pricing_basis === 'per_night' && $o->inventory_mode === 'units');
+        }
+        $cottageUnits = $hotel ? 0 : $published->where('category', 'cottage')->where('inventory_mode', 'units')->sum('inventory_quantity');
         $cheapest = $published->sortBy(fn ($o) => (float) $o->price)->first();
 
         return [
             'cottage_count' => $cottageUnits > 0 ? (int) $cottageUnits : null,
+            'room_count' => $hotel && $published->isNotEmpty() ? (int) $published->sum('inventory_quantity') : null,
             'starting_price' => $cheapest ? (float) $cheapest->price : null,
             'starting_price_basis' => $cheapest?->pricing_basis,
         ];

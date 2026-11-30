@@ -76,7 +76,9 @@ class MunicipalTouristController extends MunicipalController
             ->get([
                 'bookings.id', 'bookings.booking_number', 'bookings.status', 'bookings.booking_type',
                 'bookings.check_in_date', 'bookings.total_amount', 'bookings.created_at', 'businesses.business_name',
+                'businesses.business_category_id',
             ]);
+        $categoryNames = \App\Models\BusinessCategory::whereIn('id', $bookings->pluck('business_category_id')->filter()->unique())->pluck('name', 'id');
 
         return $this->successResponse([
             'tourist' => $this->summary(
@@ -99,6 +101,8 @@ class MunicipalTouristController extends MunicipalController
                 'booking_number' => $b->booking_number,
                 'business_name' => $b->business_name,
                 'booking_type' => $b->booking_type,
+                // Hotel stays share booking_type 'resort' (Hotels Phase 1).
+                'type_label' => \App\Models\Booking::reportTypeFor((string) $b->booking_type, $categoryNames[$b->business_category_id] ?? null),
                 'status' => $b->status,
                 'check_in_date' => $b->check_in_date,
                 'total_amount' => (float) $b->total_amount,

@@ -131,4 +131,33 @@ class ResortClassificationService
     {
         return strcasecmp((string) $business->category?->name, 'Resort') === 0;
     }
+
+    /**
+     * Hotels Phase 1 (docs/hotels-phase0-audit.md): the "Hotel" category, by
+     * name (never by id). "Hotel & Restaurant Combination" is not a hotel here.
+     */
+    public static function isHotel(Business $business): bool
+    {
+        return strcasecmp((string) $business->category?->name, 'Hotel') === 0;
+    }
+
+    /**
+     * Businesses that take reservations through the resort reservation engine:
+     * Resorts and Hotels. Resort-only screens (types and facilities) keep
+     * isResort(); hotels sell room types only (see ResortOffering::scopeBookableFor).
+     */
+    public static function usesReservationEngine(Business $business): bool
+    {
+        return self::isResort($business) || self::isHotel($business);
+    }
+
+    /** 'hotel' or 'resort' for engine businesses (wording and hotel rules), null otherwise. */
+    public static function engineKind(Business $business): ?string
+    {
+        return match (true) {
+            self::isHotel($business) => 'hotel',
+            self::isResort($business) => 'resort',
+            default => null,
+        };
+    }
 }

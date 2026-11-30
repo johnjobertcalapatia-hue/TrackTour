@@ -90,7 +90,7 @@ export default function BusinessOwnerBookings() {
                     <tr key={b.id} className="hover:bg-[#F6F8F4] transition-colors">
                       <td className="px-5 lg:px-6 py-3 font-medium text-[#17201A] whitespace-nowrap">{b.booking_number}</td>
                       <td className="px-5 lg:px-6 py-3 text-[#4B5563] whitespace-nowrap">{b.customer_name}</td>
-                      <td className="px-5 lg:px-6 py-3 text-[#4B5563] whitespace-nowrap capitalize">{b.booking_type}</td>
+                      <td className="px-5 lg:px-6 py-3 text-[#4B5563] whitespace-nowrap capitalize">{b.type_label ?? b.booking_type}</td>
                       <td className="px-5 lg:px-6 py-3 whitespace-nowrap"><StatusBadge status={b.status} /></td>
                       <td className="px-5 lg:px-6 py-3 text-[#4B5563] whitespace-nowrap text-xs">
                         {b.check_in_date ? (

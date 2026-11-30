@@ -124,7 +124,7 @@ export default function StaffBookings() {
                       <tr key={b.id} className="transition-colors hover:bg-[#F6F8F4]">
                         <td className="whitespace-nowrap px-5 py-3 font-semibold text-[#17201B] lg:px-6">{b.booking_number}</td>
                         <td className="whitespace-nowrap px-5 py-3 text-[#3F4A43] lg:px-6">{b.customer_name}</td>
-                        <td className="whitespace-nowrap px-5 py-3 capitalize text-[#3F4A43] lg:px-6">{b.booking_type?.replace(/_/g, ' ')}</td>
+                        <td className="whitespace-nowrap px-5 py-3 capitalize text-[#3F4A43] lg:px-6">{(b.type_label ?? b.booking_type)?.replace(/_/g, ' ')}</td>
                         <td className="whitespace-nowrap px-5 py-3 lg:px-6"><StatusBadge status={b.status} /></td>
                         <td className="whitespace-nowrap px-5 py-3 text-xs text-[#3F4A43] lg:px-6">
                           {b.check_in_date ? (

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Car, Clock, Compass, Droplets, Flame, Flower2, Footprints, Heart, Home, Mail, MapPin, Phone,
-  Sailboat, Share2, ShowerHead, Star, Sun, Tent, UtensilsCrossed, Waves, Wifi, Baby, Building2, CalendarCheck, Moon, ShieldCheck,
+  Sailboat, Share2, ShowerHead, Star, Sun, Tent, UtensilsCrossed, Waves, Wifi, Baby, Building2, CalendarCheck, Moon, ShieldCheck, BedDouble,
 } from 'lucide-react'
 import { cn, formatDateTime, toAssetUrl } from '@/shared/utils'
 import RestaurantRouteMap from '@/features/tourist/components/RestaurantRouteMap'
@@ -10,6 +10,8 @@ import ReserveBuilder from './ReserveBuilder'
 
 /** Stage 1 resort classification, as returned by GET /tourist/explore/{id} → resort. */
 export interface ResortInfo {
+  /** Hotels Phase 1: 'hotel' shows room types only ("Rooms"), never cottages. */
+  kind?: 'resort' | 'hotel'
   types: { id: number; slug: string; name: string }[]
   facilities: { id: number; slug: string; name: string }[]
   custom_facilities: string[]
@@ -37,6 +39,8 @@ export interface ResortOfferingItem {
   bookable_independently: boolean
   requires_offering_name: string | null
   requires_offering_id?: number | null
+  /** Display-only details; hotels: bed_configuration, amenities (comma-separated). */
+  attributes?: Record<string, string> | null
   min_quantity?: number | null
   max_quantity?: number | null
   images: { id: number; path: string }[]
@@ -148,7 +152,8 @@ export default function ResortDetail({ business, resort, photos, reviews, avgRat
   const [photoIndex, setPhotoIndex] = useState(0)
   const [reserving, setReserving] = useState(false)
 
-  const name = business.name || business.business_name || 'Resort'
+  const hotel = resort.kind === 'hotel'
+  const name = business.name || business.business_name || (hotel ? 'Hotel' : 'Resort')
   const description = business.description || business.business_description || ''
   const details = business.category_details ?? {}
   const place = [business.barangay?.name, business.municipality?.name].filter(Boolean).join(', ')
@@ -190,9 +195,9 @@ export default function ResortDetail({ business, resort, photos, reviews, avgRat
   const hasContact = Boolean(phone || business.email)
 
   return (
-    <main aria-label={`${name} resort`} className="pb-24 max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
+    <main aria-label={`${name} ${hotel ? 'hotel' : 'resort'}`} className="pb-24 max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
       {reserving && (
-        <ReserveBuilder businessId={business.id} businessName={name} offerings={offerings}
+        <ReserveBuilder businessId={business.id} businessName={name} offerings={offerings} kind={hotel ? 'hotel' : 'resort'}
           policySummary={resort.cancellation_policy?.summary} onClose={() => setReserving(false)} />
       )}
       {offerings.length > 0 && !reserving && (
@@ -229,7 +234,7 @@ export default function ResortDetail({ business, resort, photos, reviews, avgRat
         </div>
         <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         {gallery.length > 1 ? (
-          <div className="flex min-w-0 gap-2 overflow-x-auto pb-1" role="group" aria-label="Resort photos">
+          <div className="flex min-w-0 gap-2 overflow-x-auto pb-1" role="group" aria-label={hotel ? 'Hotel photos' : 'Resort photos'}>
             {gallery.map((src, i) => (
               <button
                 key={`${src}-${i}`}
@@ -320,15 +325,15 @@ export default function ResortDetail({ business, resort, photos, reviews, avgRat
       )}
 
       {/* 4–5. Bookable offerings (published only; sections hidden when empty) */}
-      {stayOfferings.length > 0 && <OfferingSection id="resort-stays" title="Cottages & stays" offerings={stayOfferings} />}
-      {otherOfferings.length > 0 && <OfferingSection id="resort-services" title="Activities & services" offerings={otherOfferings} />}
+      {stayOfferings.length > 0 && <OfferingSection id="resort-stays" title={hotel ? 'Rooms' : 'Cottages & stays'} offerings={stayOfferings} hotel={hotel} />}
+      {otherOfferings.length > 0 && <OfferingSection id="resort-services" title="Activities & services" offerings={otherOfferings} hotel={hotel} />}
 
       {/* Reservations (Stage 7): only when there is something to reserve */}
       {offerings.length > 0 && (
         <section aria-labelledby="resort-reserve-title" className="bg-white border border-[#E5E9E7] rounded-2xl p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 id="resort-reserve-title" className="text-lg font-bold text-[#17201B]">Reserve your stay</h2>
-            <p className="text-sm text-[#56615B]">Pick your dates and what you'd like; {name} confirms your reservation and you pay when you arrive.</p>
+            <p className="text-sm text-[#56615B]">{hotel ? `Pick your dates and room type; ${name} confirms your reservation and you pay when you arrive.` : `Pick your dates and what you'd like; ${name} confirms your reservation and you pay when you arrive.`}</p>
             {resort.cancellation_policy && <p className="mt-1 text-xs text-[#3B4540]">{resort.cancellation_policy.summary}</p>}
           </div>
           <button type="button" onClick={() => setReserving(true)} className="shrink-0 rounded-xl bg-[#087F3F] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#066C35]">Reserve</button>
@@ -423,12 +428,12 @@ export default function ResortDetail({ business, resort, photos, reviews, avgRat
   )
 }
 
-function OfferingSection({ id, title, offerings }: { id: string; title: string; offerings: ResortOfferingItem[] }) {
+function OfferingSection({ id, title, offerings, hotel = false }: { id: string; title: string; offerings: ResortOfferingItem[]; hotel?: boolean }) {
   return (
     <section aria-labelledby={`${id}-title`} className="bg-white border border-[#E5E9E7] rounded-2xl p-4 sm:p-5">
       <h2 id={`${id}-title`} className="text-lg font-bold text-[#17201B] mb-3">{title}</h2>
       <ul className="grid gap-3 sm:grid-cols-2" aria-label={title}>
-        {offerings.map((o) => <OfferingCard key={o.id} offering={o} />)}
+        {offerings.map((o) => (hotel ? <RoomTypeCard key={o.id} offering={o} /> : <OfferingCard key={o.id} offering={o} />))}
       </ul>
     </section>
   )
@@ -465,3 +470,38 @@ function OfferingCard({ offering: o }: { offering: ResortOfferingItem }) {
   )
 }
 
+/** Hotels Phase 1: one room type — photo, name, description, bed, guests, rooms, amenities, nightly rate. */
+function RoomTypeCard({ offering: o }: { offering: ResortOfferingItem }) {
+  const img = o.images[0]?.path
+  const bed = o.attributes?.bed_configuration?.trim()
+  const amenities = splitList(o.attributes?.amenities)
+  const facts = [
+    bed || null,
+    o.max_guests ? `Sleeps up to ${o.max_guests}` : null,
+    `${o.inventory_quantity} room${o.inventory_quantity === 1 ? '' : 's'}`,
+  ].filter(Boolean) as string[]
+
+  return (
+    <li className="flex gap-3 rounded-xl border border-[#EEF2EF] p-3" data-testid={`room-type-${o.id}`}>
+      <div className="w-24 h-24 shrink-0 rounded-lg overflow-hidden bg-[#E9F7EF] flex items-center justify-center">
+        {img ? <img src={toAssetUrl(img)} alt="" loading="lazy" className="w-full h-full object-cover" /> : <BedDouble className="w-7 h-7 text-[#087F3F]/40" aria-hidden="true" />}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] font-bold uppercase tracking-wide text-[#047332]">Room type</p>
+        <h3 className="text-[15px] font-bold text-[#17201B] leading-snug">{o.name}</h3>
+        {o.description && <p className="mt-0.5 text-xs text-[#56615B] line-clamp-2">{o.description}</p>}
+        <p className="mt-1 text-sm font-extrabold text-[#087F3F]">
+          ₱{o.price.toLocaleString(undefined, { maximumFractionDigits: 2 })} <span className="text-xs font-semibold text-[#56615B]">/ night</span>
+        </p>
+        <ul className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[#56615B]" aria-label={`${o.name} details`}>
+          {facts.map((f) => <li key={f}>{f}</li>)}
+        </ul>
+        {amenities.length > 0 && (
+          <ul className="mt-1.5 flex flex-wrap gap-1" aria-label={`${o.name} amenities`}>
+            {amenities.map((a) => <li key={a} className="rounded-full bg-[#F3F8F4] px-2 py-0.5 text-[11px] text-[#17201B]">{a}</li>)}
+          </ul>
+        )}
+      </div>
+    </li>
+  )
+}

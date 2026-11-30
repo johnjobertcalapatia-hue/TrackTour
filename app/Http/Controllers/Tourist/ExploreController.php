@@ -996,10 +996,16 @@ class ExploreController extends Controller
         );
         $data['menu_items'] = $menuItems;
         // Dynamic resort system: types + facilities (null for non-resorts; sections stay hidden).
-        $data['resort'] = \App\Services\ResortClassificationService::isResort($business)
-            ? \App\Http\Controllers\ResortProfileController::present($business) + [
+        // Hotels Phase 1: a Hotel uses the same reservation page (kind 'hotel'): room types
+        // only, and no resort types or facilities.
+        $engineKind = \App\Services\ResortClassificationService::engineKind($business);
+        $data['resort'] = $engineKind !== null
+            ? ($engineKind === 'resort'
+                ? \App\Http\Controllers\ResortProfileController::present($business)
+                : ['types' => [], 'facilities' => [], 'custom_facilities' => []]) + [
+                'kind' => $engineKind,
                 // Published offerings only; one whose required partner isn't published can't be booked, so it's hidden.
-                'offerings' => $business->resortOfferings()->published()->with('images', 'requires')->get()
+                'offerings' => $business->resortOfferings()->bookableFor($business)->with('images', 'requires')->get()
                     ->filter(fn ($o) => $o->requires_offering_id === null || ($o->requires && $o->requires->is_published))
                     ->map(fn ($o) => \App\Http\Controllers\ResortOfferingController::present($o))
                     ->values(),

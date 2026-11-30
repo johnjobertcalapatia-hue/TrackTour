@@ -86,4 +86,21 @@ class ResortOffering extends Model
     {
         return $q->where('is_published', true);
     }
+
+    /**
+     * Published offerings a tourist may see and reserve at this business. A
+     * Hotel sells nightly room types only (Hotels Phase 1), so anything else
+     * it may still hold (e.g. from before a category change) is never offered.
+     * A Resort: every published offering, as before.
+     */
+    public function scopeBookableFor($q, Business $business)
+    {
+        $q->where('is_published', true);
+        if (\App\Services\ResortClassificationService::isHotel($business)) {
+            $q->where('category', 'room')->where('booking_mode', 'overnight')
+                ->where('pricing_basis', 'per_night')->where('inventory_mode', 'units');
+        }
+
+        return $q;
+    }
 }

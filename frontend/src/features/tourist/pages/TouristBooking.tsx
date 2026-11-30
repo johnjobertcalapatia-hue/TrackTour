@@ -51,7 +51,7 @@ export default function TouristBooking() {
                       <span className="font-medium text-[#17201B]">{b.booking_number}</span>
                       <StatusBadge status={b.status} />
                     </div>
-                    <p className="text-sm text-[#68736D]">{b.booking_type} &bull; {b.customer_name}</p>
+                    <p className="text-sm text-[#68736D]">{b.type_label ?? b.booking_type} &bull; {b.customer_name}</p>
                     {b.check_in_date && (
                       <p className="text-xs text-gray-500 mt-1">
                         {formatDate(b.check_in_date)} → {b.check_out_date ? formatDate(b.check_out_date) : '—'}

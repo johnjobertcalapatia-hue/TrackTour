@@ -18,6 +18,13 @@ class BookingResource extends JsonResource
             'customer_email' => $this->customer_email,
             'booking_date' => $this->check_in_date,
             'booking_type' => $this->booking_type,
+            // Hotels Phase 1: hotel and resort reservations share booking_type 'resort'
+            // (one engine); this says which kind of business took it.
+            // Reports and lists show this instead of booking_type ('hotel' for a hotel stay).
+            'type_label' => $this->relationLoaded('business') ? $this->resource->reportType() : $this->booking_type,
+            'business_kind' => $this->whenLoaded('business', fn () => $this->business
+                ? \App\Services\ResortClassificationService::engineKind($this->business->loadMissing('category'))
+                : null),
             'check_in_date' => $this->check_in_date,
             'check_out_date' => $this->check_out_date,
             'check_in_time' => $this->check_in_time,

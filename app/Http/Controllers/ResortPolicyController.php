@@ -51,7 +51,7 @@ class ResortPolicyController extends Controller
     {
         $policy = ResortCancellationPolicy::forBusiness($business);
 
-        return $policy + ['summary' => ResortCancellationPolicy::describe($policy), 'limits' => ResortCancellationPolicy::limits()];
+        return $policy + ['summary' => ResortCancellationPolicy::describe($policy, ResortClassificationService::isHotel($business->loadMissing('category')) ? 'hotel' : 'resort'), 'limits' => ResortCancellationPolicy::limits()];
     }
 
     private function authorizeResort(Request $request, Business $business): void
@@ -60,7 +60,7 @@ class ResortPolicyController extends Controller
             abort(403);
         }
         $business->loadMissing('category');
-        if (! ResortClassificationService::isResort($business)) {
+        if (! ResortClassificationService::usesReservationEngine($business)) {
             abort(response()->json(['success' => false, 'message' => 'Cancellation policies are for Resort businesses.'], 422));
         }
     }

@@ -48,8 +48,10 @@ final class ResortCancellationPolicy
     public static function snapshot(Business $business): array
     {
         $policy = self::forBusiness($business);
+        // Hotels Phase 1: said for the hotel; a resort's text is unchanged.
+        $noun = \App\Services\ResortClassificationService::isHotel($business->loadMissing('category')) ? 'hotel' : 'resort';
 
-        return $policy + ['summary' => self::describe($policy)];
+        return $policy + ['summary' => self::describe($policy, $noun)];
     }
 
     /** Last day a cancellation is free, for a check-in date (Y-m-d). */
@@ -64,7 +66,7 @@ final class ResortCancellationPolicy
         return $today <= self::freeUntil($policy, $checkIn) ? 100 : 100 - (int) $policy['penalty_percent'];
     }
 
-    public static function describe(array $policy): string
+    public static function describe(array $policy, string $noun = 'resort'): string
     {
         $days = (int) $policy['free_days'];
         $penalty = (int) $policy['penalty_percent'];
@@ -73,6 +75,6 @@ final class ResortCancellationPolicy
             return 'Free cancellation any time before check-in.';
         }
 
-        return "Free cancellation until {$days} day".($days === 1 ? '' : 's').' before check-in; after that, '.$penalty.'% of what you paid online is kept by the resort.';
+        return "Free cancellation until {$days} day".($days === 1 ? '' : 's').' before check-in; after that, '.$penalty.'% of what you paid online is kept by the '.$noun.'.';
     }
 }

@@ -32,9 +32,18 @@ class ResortOfferingController extends Controller
         $this->authorizeResort($request, $business);
 
         $offerings = $business->resortOfferings()->with('images', 'requires')->get();
+        // Hotels Phase 2: how many physical rooms each room type has (owner only).
+        $rooms = ResortClassificationService::isHotel($business)
+            ? \App\Models\HotelRoom::where('business_id', $business->id)->get(['resort_offering_id', 'status'])->groupBy('resort_offering_id')
+            : collect();
 
         return $this->successResponse([
-            'offerings' => $offerings->map(fn (ResortOffering $o) => self::present($o))->values(),
+            'offerings' => $offerings->map(fn (ResortOffering $o) => self::present($o) + ($rooms->isEmpty() && ! ResortClassificationService::isHotel($business) ? [] : [
+                'physical_rooms' => [
+                    'total' => $rooms->get($o->id)?->count() ?? 0,
+                    'active' => $rooms->get($o->id)?->where('status', \App\Models\HotelRoom::STATUS_ACTIVE)->count() ?? 0,
+                ],
+            ]))->values(),
             'options' => [
                 'categories' => collect(ResortOffering::CATEGORIES)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values(),
                 'booking_modes' => ResortOffering::BOOKING_MODES,
@@ -77,6 +86,9 @@ class ResortOfferingController extends Controller
         DB::transaction(function () use ($request, $offering, $data) {
             $offering->update($data);
             $this->syncImages($request, $offering);
+            // Hotels Phase 2: a room type with physical rooms counts its active rooms,
+            // whatever number was sent (the rooms are the inventory).
+            app(\App\Services\HotelRoomInventory::class)->syncInventory($offering);
         });
 
         return $this->successResponse(self::present($offering->fresh()->load('images', 'requires')), 'Offering updated.');
@@ -86,6 +98,11 @@ class ResortOfferingController extends Controller
     {
         $this->authorizeResort($request, $business);
         $this->assertBelongs($business, $offering);
+
+        // Hotels Phase 2: a room type keeps its rooms; move or remove them first.
+        if (\App\Models\HotelRoom::where('resort_offering_id', $offering->id)->exists()) {
+            return $this->errorResponse('This room type still has rooms. Move them to another room type or remove them first.', 422);
+        }
 
         $dependents = ResortOffering::where('requires_offering_id', $offering->id)->pluck('name');
         if ($dependents->isNotEmpty()) {
@@ -101,6 +118,24 @@ class ResortOfferingController extends Controller
     /** Validates and normalises the offering configuration. */
     private function validated(Request $request, Business $business, ?ResortOffering $current): array
     {
+        // Hotels Phase 1: a hotel's offering is always a room type sold per night,
+        // by number of rooms, on its own. The owner only sets the room details.
+        $hotel = ResortClassificationService::isHotel($business);
+        if ($hotel) {
+            $request->merge([
+                'category' => 'room', 'booking_mode' => 'overnight', 'pricing_basis' => 'per_night',
+                'inventory_mode' => 'units', 'is_required' => false, 'bookable_independently' => true,
+                'requires_offering_id' => null, 'duration_minutes' => null, 'min_guests' => null,
+            ]);
+            $request->validate([
+                'max_guests' => ['required', 'integer', 'min:1', 'max:20'],
+                'attributes.bed_configuration' => ['nullable', 'string', 'max:120'],
+                'attributes.amenities' => ['nullable', 'string', 'max:200'],
+            ], [
+                'max_guests.required' => 'Set how many guests one room sleeps.',
+            ]);
+        }
+
         $data = $request->validate([
             'category' => ['required', Rule::in(array_keys(ResortOffering::CATEGORIES))],
             'name' => ['required', 'string', 'max:150'],
@@ -259,7 +294,7 @@ class ResortOfferingController extends Controller
             abort(403);
         }
         $business->loadMissing('category');
-        if (! ResortClassificationService::isResort($business)) {
+        if (! ResortClassificationService::usesReservationEngine($business)) {
             abort(response()->json(['success' => false, 'message' => 'Offerings are only for Resort businesses.'], 422));
         }
     }

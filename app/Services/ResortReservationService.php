@@ -181,7 +181,7 @@ final class ResortReservationService
         return $this->transition($booking, [Booking::STATUS_PENDING, Booking::STATUS_CONFIRMED], Booking::STATUS_CANCELLED, $actor, $actorType, $this->requireReason($reason), release: true,
             refundPercent: fn () => 100,
             extra: fn () => ['cancelled_at' => now(), 'cancelled_by' => $actor->id, 'cancellation_reason' => $reason],
-            notifyTourist: fn (Booking $b) => ['Reservation cancelled by the resort', "{$b->business->business_name} cancelled {$b->booking_number}: {$reason}"]);
+            notifyTourist: fn (Booking $b) => ['Reservation cancelled by the '.$this->noun($b->business), "{$b->business->business_name} cancelled {$b->booking_number}: {$reason}"]);
     }
 
     /** The tourist may cancel any time before the check-in date (product owner, 2026-11-24). */
@@ -194,7 +194,7 @@ final class ResortReservationService
         return $this->transition($booking, [Booking::STATUS_PENDING, Booking::STATUS_CONFIRMED], Booking::STATUS_CANCELLED, $tourist, 'tourist', $reason, release: true,
             guard: function (Booking $b) {
                 if ($this->availability->today() >= $b->check_in_date->toDateString()) {
-                    throw new DomainException('Reservations can be cancelled only before the check-in date. Please contact the resort.');
+                    throw new DomainException('Reservations can be cancelled only before the check-in date. Please contact the '.$this->noun($b->business).'.');
                 }
             },
             refundPercent: fn (Booking $b) => ResortCancellationPolicy::refundPercent((array) $b->cancellation_policy, $b->check_in_date->toDateString(), $this->availability->today()),
@@ -439,6 +439,9 @@ final class ResortReservationService
             }
             if ($release) {
                 $this->availability->release($this->claimsOf($locked));
+                // Hotels Phase 3: the reservation's physical rooms are free again (after the
+                // allocations, per the lock order). Resorts have no room nights: no-op.
+                app(HotelRoomAssignment::class)->releaseFor($locked);
             }
             $previous = $locked->status;
             $changes = ['status' => $to] + ($extra ? $extra() : []);
@@ -482,8 +485,8 @@ final class ResortReservationService
     private function price(Business $business, array $input): array
     {
         $business->loadMissing('category', 'resortSetting');
-        if ($business->status !== 'approved' || ! ResortClassificationService::isResort($business)) {
-            throw new DomainException('This resort is not taking reservations.');
+        if ($business->status !== 'approved' || ! ResortClassificationService::usesReservationEngine($business)) {
+            throw new DomainException(ResortClassificationService::isHotel($business) ? 'This hotel is not taking reservations.' : 'This resort is not taking reservations.');
         }
         $today = $this->availability->today();
         $checkIn = (string) ($input['check_in'] ?? '');
@@ -505,7 +508,8 @@ final class ResortReservationService
             throw ValidationException::withMessages($errors);
         }
 
-        $published = $business->resortOfferings()->published()->get()->keyBy('id');
+        // A hotel offers its nightly room types only (scopeBookableFor); a resort, every published offering.
+        $published = $business->resortOfferings()->bookableFor($business)->get()->keyBy('id');
         $chosen = collect($lines)->map(fn ($l) => (int) ($l['offering_id'] ?? 0));
         if ($chosen->duplicates()->isNotEmpty()) {
             throw ValidationException::withMessages(['lines' => 'Choose each offering once.']);
@@ -726,5 +730,11 @@ final class ResortReservationService
     private function statusWord(string $status): string
     {
         return str_replace('_', '-', $status);
+    }
+
+    /** "hotel" or "resort", for messages the guest reads (Hotels Phase 1). */
+    private function noun(?Business $business): string
+    {
+        return $business && ResortClassificationService::isHotel($business->loadMissing('category')) ? 'hotel' : 'resort';
     }
 }

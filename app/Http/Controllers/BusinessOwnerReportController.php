@@ -132,10 +132,17 @@ class BusinessOwnerReportController extends Controller
             ->groupBy('status')
             ->get();
 
+        // By reservation kind, not raw booking_type: hotel stays share booking_type
+        // 'resort' with resort stays and are reported as 'hotel' (Hotels Phase 1).
+        $hotelIds = \App\Models\Business::whereIn('id', $businessIds)
+            ->whereHas('category', fn ($c) => $c->where('name', 'Hotel'))->pluck('id')->all();
         $bookingsByType = (clone $query)
-            ->select('booking_type', DB::raw('COUNT(*) as count'), DB::raw('SUM(total_amount) as revenue'))
-            ->groupBy('booking_type')
-            ->get();
+            ->select('booking_type', 'business_id', DB::raw('COUNT(*) as count'), DB::raw('SUM(total_amount) as revenue'))
+            ->groupBy('booking_type', 'business_id')
+            ->get()
+            ->groupBy(fn ($r) => Booking::reportTypeFor((string) $r->booking_type, in_array((int) $r->business_id, $hotelIds, true) ? 'Hotel' : null))
+            ->map(fn ($rows, $type) => ['booking_type' => $type, 'count' => (int) $rows->sum('count'), 'revenue' => round((float) $rows->sum('revenue'), 2)])
+            ->values();
 
         $totalBookings = (clone $query)->count();
         $totalRevenue = (clone $query)->sum('total_amount');

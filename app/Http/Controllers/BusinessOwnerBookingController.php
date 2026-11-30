@@ -24,15 +24,20 @@ class BusinessOwnerBookingController extends Controller
         $bookings = Booking::whereIn('business_id', $businessIds)
             // Stage 8: an unpaid GCash hold is not a reservation for the owner yet.
             ->where('payment_status', '!=', 'awaiting_payment')
-            ->with('business', 'items')
+            ->with('business.category', 'items')
             ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($filters['business_id'] ?? null, fn ($q, $id) => $q->where('business_id', $id))
             ->when($filters['type'] ?? null, fn ($q, $t) => $q->where('booking_type', $t))
             ->latest()
             ->paginate($perPage);
 
+        // Hotels Phase 3: room numbers / "needs a room" for hotel reservations (owner only).
+        $rooms = app(\App\Services\HotelRoomAssignment::class)->summaries($bookings->getCollection());
+
         return $this->paginatedResponse(
-            $bookings->through(fn ($b) => BookingResource::make($b))
+            $bookings->through(fn ($b) => isset($rooms[$b->id])
+                ? BookingResource::make($b)->resolve() + ['room_assignment' => $rooms[$b->id]]
+                : BookingResource::make($b))
         );
     }
 
@@ -48,6 +53,8 @@ class BusinessOwnerBookingController extends Controller
         return $this->successResponse(BookingResource::make($booking)->resolve() + [
             'actions' => $booking->isResortReservation() ? app(\App\Services\ResortReservationService::class)->ownerActions($booking) : null,
             'refund' => $booking->isResortReservation() ? app(\App\Services\ResortReservationService::class)->refundInfo($booking) : null,
+            // Hotels Phase 1: 'hotel' or 'resort' (labels on the reservation page).
+            'business_kind' => $booking->business ? \App\Services\ResortClassificationService::engineKind($booking->business->loadMissing('category')) : null,
         ]);
     }
 

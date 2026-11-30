@@ -83,6 +83,11 @@ final class ResortAvailabilityService
     /** Closed when the resort has opening hours and none on that weekday. No hours set = open daily. */
     public function isClosedDay(Business $business, string $date): bool
     {
+        // Hotels Phase 1: a hotel takes guests every day; its hours (front desk,
+        // restaurant…) never close a night or a check-in. Resorts: unchanged.
+        if (ResortClassificationService::isHotel($business->loadMissing('category'))) {
+            return false;
+        }
         $hours = is_array($business->business_hours) ? array_filter($business->business_hours) : [];
         if ($hours === []) {
             return false;
@@ -169,8 +174,12 @@ final class ResortAvailabilityService
             ])->values()->all(),
             'offerings' => $offerings->map(function (ResortOffering $o) use ($business, $dates, $blocks, $reserved, $closed) {
                 $capacity = (int) $o->inventory_quantity;
+                // Hotels Phase 2: a hotel room type with physical rooms has a capacity per
+                // night (active rooms minus maintenance). Everything else: the typed count.
+                $nightly = $this->nightlyCapacities($business, $o, $dates, lock: false);
                 $days = [];
                 foreach ($dates as $date) {
+                    $capacity = $nightly[$date] ?? (int) $o->inventory_quantity;
                     $taken = $reserved->get($o->id.'|'.$date, collect());
                     $blocked = $this->blockFor($blocks, $o->id, $date) !== null;
                     $isClosed = in_array($date, $closed, true);
@@ -193,7 +202,7 @@ final class ResortAvailabilityService
                     'name' => $o->name,
                     'booking_mode' => $o->booking_mode,
                     'inventory_mode' => $o->inventory_mode,
-                    'capacity' => $capacity,
+                    'capacity' => (int) $o->inventory_quantity,
                     'dates' => $days,
                 ];
             })->values()->all(),
@@ -323,7 +332,10 @@ final class ResortAvailabilityService
                     ->where('date', $date)->where('slot', $claim['slot'])->value('reserved_quantity');
             }
 
-            $available = max(0, (int) $o->inventory_quantity - $reserved);
+            // Hotels Phase 2: read after this night's row is locked, with a shared lock on the
+            // rooms, so a room change committed meanwhile is seen. Resorts: the typed count.
+            $capacity = $this->nightlyCapacities($business, $o, [$date], $lock)[$date] ?? (int) $o->inventory_quantity;
+            $available = max(0, $capacity - $reserved);
             if ($claim['quantity'] > $available) {
                 $problems[] = $base + ['reason' => 'sold_out', 'available' => $available,
                     'message' => $available === 0
@@ -359,6 +371,22 @@ final class ResortAvailabilityService
         ksort($merged);
 
         return $merged;
+    }
+
+    /**
+     * Nightly capacity from physical rooms, for a hotel room type that has them;
+     * an empty array otherwise (the caller uses the typed count).
+     *
+     * @param  list<string>  $dates
+     * @return array<string, int>
+     */
+    private function nightlyCapacities(Business $business, ResortOffering $o, array $dates, bool $lock): array
+    {
+        if (! ResortClassificationService::isHotel($business->loadMissing('category'))) {
+            return [];
+        }
+
+        return app(HotelRoomInventory::class)->capacityByDate($o, $dates, $lock);
     }
 
     private function requireTransaction(): void

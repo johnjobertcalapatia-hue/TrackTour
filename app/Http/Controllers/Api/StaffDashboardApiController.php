@@ -91,8 +91,8 @@ class StaffDashboardApiController extends Controller
             : collect();
 
         $recentBookings = $canBookings
-            ? Booking::where('business_id', $business->id)->latest()->take(10)
-                ->get(['id', 'booking_number', 'customer_name', 'booking_type', 'status', 'check_in_date', 'check_out_date', 'total_amount', 'created_at'])
+            ? Booking::where('business_id', $business->id)->with('business.category')->latest()->take(10)
+                ->get(['id', 'business_id', 'booking_number', 'customer_name', 'booking_type', 'status', 'check_in_date', 'check_out_date', 'total_amount', 'created_at'])
             : collect();
 
         $dashboardType = 'generic';
@@ -138,7 +138,7 @@ class StaffDashboardApiController extends Controller
         $search = $request->get('search');
 
         // Stage 8: unpaid GCash holds are not reservations for staff yet.
-        $query = Booking::where('business_id', $business->id)->where('payment_status', '!=', 'awaiting_payment')->with('items');
+        $query = Booking::where('business_id', $business->id)->where('payment_status', '!=', 'awaiting_payment')->with('items', 'business.category');
 
         if ($status && $status !== 'all') {
             $query->where('status', $status);

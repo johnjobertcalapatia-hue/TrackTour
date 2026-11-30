@@ -1,6 +1,6 @@
 import {
   Activity, Archive, BarChart3, BedDouble, Bell, BookOpen, Building2, CalendarCheck, CalendarDays, ChefHat, ClipboardCheck,
-  ClipboardList, Compass, CreditCard, DollarSign, Eye, FileBarChart, FileText, Home, Image, LayoutDashboard, MapPin, Megaphone,
+  Compass, CreditCard, DoorOpen, DollarSign, Eye, FileBarChart, FileText, Home, Image, LayoutDashboard, MapPin, Megaphone,
   Settings2, Shield, ShoppingCart, Star, Tag, User, UserPlus, UtensilsCrossed, Wallet,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -127,12 +127,14 @@ const TYPE_SECTIONS: Record<ProfileKind, (businessId: number) => OwnerNavSection
 
 /** Types without a profile kind of their own that still have their own modules. */
 const CATEGORY_SECTIONS: Record<string, OwnerNavSection[]> = {
+  // Hotels Phase 1: room types and reservations (the engine shared with resorts). The
+  // old links went to the food menu pages; check-in / check-out comes in a later phase.
   Hotel: [
     { label: 'Hotel', items: [
-      { to: '/business-owner/offerings', label: 'Room Management', icon: icon(BedDouble), module: 'room_management' },
-      { to: '/business-owner/offerings/categories', label: 'Room Categories', icon: icon(Tag), module: 'room_management' },
-      { to: '/business-owner/bookings', label: 'Reservations', icon: icon(CalendarCheck), module: ['table_reservations', 'reservation_management'] },
-      { to: '/business-owner/bookings', label: 'Check-in / Check-out', icon: icon(ClipboardList), module: 'check_in_out' },
+      { to: '/business-owner/bookings', label: 'Reservations', icon: icon(CalendarCheck), module: 'reservation_management' },
+      { to: '/business-owner/hotel/room-types', label: 'Room Types', icon: icon(BedDouble), module: 'room_management' },
+      // Hotels Phase 2: physical rooms and maintenance.
+      { to: '/business-owner/hotel/rooms', label: 'Rooms', icon: icon(DoorOpen), module: 'room_management' },
       dealsAndPosts,
     ]},
   ],

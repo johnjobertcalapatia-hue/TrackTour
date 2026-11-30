@@ -12,7 +12,7 @@ import { MUNICIPAL_API, type TouristRow } from '@/features/municipal/types'
 interface TouristDetail {
   tourist: TouristRow
   orders: { id: number; order_number: string; business_name: string; status: string; payment_method: string | null; total: number; created_at: string }[]
-  bookings: { id: number; booking_number: string; business_name: string; booking_type: string | null; status: string; check_in_date: string | null; total_amount: number; created_at: string }[]
+  bookings: { id: number; booking_number: string; business_name: string; booking_type: string | null; type_label?: string | null; status: string; check_in_date: string | null; total_amount: number; created_at: string }[]
 }
 
 export default function MunicipalTouristShow() {

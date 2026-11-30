@@ -46,13 +46,17 @@ function errorsOf(err: unknown): { message: string; fields: Record<string, strin
  * policy, contact details and pay at the resort. The server checks everything
  * again when the reservation is sent.
  */
-export default function ReserveBuilder({ businessId, businessName, offerings, policySummary, onClose }: {
+export default function ReserveBuilder({ businessId, businessName, offerings, policySummary, onClose, kind = 'resort' }: {
   businessId: number
   businessName: string
   offerings: ResortOfferingItem[]
   policySummary?: string | null
   onClose: () => void
+  /** Hotels Phase 1: a hotel books room types for nights (check-out always asked) and says "hotel". */
+  kind?: 'resort' | 'hotel'
 }) {
+  const hotel = kind === 'hotel'
+  const noun = hotel ? 'hotel' : 'resort'
   const user = useAuthStore((s) => s.user)
   const location = useLocation()
   const [checkIn, setCheckIn] = useState(manilaDate(1))
@@ -82,7 +86,7 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
   }, [offerings, guests])
 
   const chosen = offerings.filter((o) => (choices[o.id]?.quantity ?? 0) > 0)
-  const overnight = chosen.some((o) => o.booking_mode === 'overnight')
+  const overnight = hotel || chosen.some((o) => o.booking_mode === 'overnight')
   const lastDay = overnight && checkOut > checkIn ? addDays(checkOut, -1) : checkIn
 
   const calendar = useQuery({
@@ -139,7 +143,7 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
         <div className="p-6 text-center">
           <Lock className="mx-auto mb-3 h-10 w-10 text-[#087F3F]" aria-hidden="true" />
           <p className="font-semibold text-[#17201B]">Log in to reserve</p>
-          <p className="mt-1 text-sm text-[#56615B]">Reservations are made from a tourist account so the resort can confirm them.</p>
+          <p className="mt-1 text-sm text-[#56615B]">Reservations are made from a tourist account so the {noun} can confirm them.</p>
           <Link to={`/login?redirect=${encodeURIComponent(location.pathname)}`} className="mt-4 inline-flex rounded-xl bg-[#087F3F] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#066C35]">Log in</Link>
         </div>
       </Shell>
@@ -152,7 +156,7 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
         <div className="p-6 text-center">
           <CheckCircle2 className="mx-auto mb-3 h-12 w-12 text-[#087F3F]" aria-hidden="true" />
           <p className="text-lg font-bold text-[#17201B]">Reservation {created.booking_number} is held for 30 minutes</p>
-          <p className="mt-1 text-sm text-[#56615B]">{checkoutFailed ? 'We could not open GCash. Pay from your reservation page within 30 minutes, or the cottages and rooms are released.' : 'Opening GCash…'}</p>
+          <p className="mt-1 text-sm text-[#56615B]">{checkoutFailed ? `We could not open GCash. Pay from your reservation page within 30 minutes, or the ${hotel ? 'rooms are' : 'cottages and rooms are'} released.` : 'Opening GCash…'}</p>
           <Link to={`/tourist/reservations/${created.id}`} className="mt-5 inline-flex rounded-xl bg-[#087F3F] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#066C35]">{checkoutFailed ? 'Pay now' : 'View my reservation'}</Link>
         </div>
       </Shell>
@@ -206,8 +210,8 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
 
         {/* Offerings */}
         <section aria-labelledby="rsv-offerings-heading">
-          <h3 id="rsv-offerings-heading" className="mb-2 text-sm font-bold text-[#17201B]">What would you like?</h3>
-          <ul className="divide-y divide-[#EEF2EF] rounded-2xl border border-[#E5E9E7]" aria-label="Offerings to reserve">
+          <h3 id="rsv-offerings-heading" className="mb-2 text-sm font-bold text-[#17201B]">{hotel ? 'Choose your room type' : 'What would you like?'}</h3>
+          <ul className="divide-y divide-[#EEF2EF] rounded-2xl border border-[#E5E9E7]" aria-label={hotel ? 'Room types to reserve' : 'Offerings to reserve'}>
             {offerings.map((o) => {
               const c = choices[o.id]
               const qty = c?.quantity ?? 0
@@ -238,7 +242,7 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
                   </div>
                   {qty > 0 && !usesPeople(o) && (
                     <label className="mt-2 flex items-center gap-2 text-xs text-[#3B4540]">
-                      Guests staying
+                      {hotel ? 'Guests in these rooms' : 'Guests staying'}
                       <input type="number" min={1} max={(o.max_guests ?? 50) * qty} value={c?.guests ?? 1} aria-label={`Guests in ${o.name}`}
                         onChange={(e) => setChoices((cur) => ({ ...cur, [o.id]: { ...cur[o.id]!, guests: Math.max(1, Number(e.target.value) || 1) } }))}
                         className="w-20 rounded-lg border border-[#D9E2DC] px-2 py-1 text-sm" />
@@ -264,7 +268,7 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
         {/* Price */}
         <section aria-labelledby="rsv-summary-heading" className="rounded-2xl bg-[#F6F8F4] p-4">
           <h3 id="rsv-summary-heading" className="mb-2 text-sm font-bold text-[#17201B]">Summary</h3>
-          {lines.length === 0 ? <p className="text-sm text-[#56615B]">Choose what you'd like to reserve.</p>
+          {lines.length === 0 ? <p className="text-sm text-[#56615B]">{hotel ? 'Choose a room type.' : "Choose what you'd like to reserve."}</p>
             : quote.isFetching && !quote.data ? <p className="text-sm text-[#56615B]">Checking availability and price…</p>
               : quoteError ? <p role="alert" className="text-sm text-[#B91C1C]">{quoteError}</p>
                 : quote.data && (
@@ -293,14 +297,15 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
           </div>
         </div>
         <div>
-          <label htmlFor="rsv-notes" className="mb-1 block text-xs font-semibold text-[#3B4540]">Notes for the resort <span className="font-normal text-[#8A948E]">(optional)</span></label>
-          <textarea id="rsv-notes" rows={2} className={input} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="e.g. Arriving around 9 AM" />
+          <label htmlFor="rsv-notes" className="mb-1 block text-xs font-semibold text-[#3B4540]">{hotel ? 'Room request' : 'Notes for the resort'} <span className="font-normal text-[#8A948E]">(optional)</span></label>
+          <textarea id="rsv-notes" rows={2} className={input} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000}
+            placeholder={hotel ? 'e.g. High floor, twin beds, arriving late (a request, not a specific room)' : 'e.g. Arriving around 9 AM'} />
         </div>
 
         <fieldset>
           <legend className="mb-1.5 text-xs font-semibold text-[#3B4540]">Payment</legend>
           <div className="grid gap-2 sm:grid-cols-2">
-            {([['pay_at_resort', 'Pay at the resort', 'Pay when you arrive'], ['gcash', 'GCash online', 'Pay now; held 30 minutes while you pay']] as const).map(([value, label, hint]) => (
+            {([['pay_at_resort', hotel ? 'Pay at the hotel' : 'Pay at the resort', 'Pay when you arrive'], ['gcash', 'GCash online', 'Pay now; held 30 minutes while you pay']] as const).map(([value, label, hint]) => (
               <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${payWith === value ? 'border-[#087F3F] bg-[#F3FAF5]' : 'border-[#E5E9E7]'}`}>
                 <input type="radio" name="rsv-payment" value={value} checked={payWith === value} onChange={() => setPayWith(value)} className="mt-0.5 accent-[#087F3F]" />
                 <span><span className="block font-medium text-[#17201B]">{label}</span><span className="block text-xs text-[#56615B]">{hint}</span></span>
@@ -317,7 +322,7 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
         <button type="submit" disabled={!canSubmit} className="w-full rounded-xl bg-[#087F3F] py-3 text-sm font-bold text-white hover:bg-[#066C35] disabled:opacity-50">
           {reserve.isPending ? 'Sending…' : quote.data ? `${payWith === 'gcash' ? 'Reserve & pay' : 'Reserve'} · ${peso(quote.data.total)}` : 'Reserve'}
         </button>
-        <p className="text-center text-xs text-[#8A948E]">The resort confirms your reservation. You can cancel any time before check-in{payWith === 'gcash' ? '; refunds follow the cancellation policy' : ''}.</p>
+        <p className="text-center text-xs text-[#8A948E]">The {noun} confirms your reservation. You can cancel any time before check-in{payWith === 'gcash' ? '; refunds follow the cancellation policy' : ''}.</p>
       </form>
     </Shell>
   )

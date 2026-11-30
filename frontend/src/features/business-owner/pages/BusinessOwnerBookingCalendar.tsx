@@ -12,6 +12,8 @@ interface Booking {
   booking_number: string
   customer_name: string
   booking_type: string
+  /** 'hotel' for a hotel stay (they share booking_type 'resort'). */
+  type_label?: string
   status: string
   check_in_date: string | null
   check_out_date: string | null
@@ -231,7 +233,7 @@ export default function BusinessOwnerBookingCalendar() {
                           <StatusBadge status={booking.status} />
                         </div>
                         <p className="text-sm text-[#647067] mt-0.5">
-                          {booking.customer_name} &bull; {booking.booking_type?.replace(/_/g, ' ')}
+                          {booking.customer_name} &bull; {(booking.type_label ?? booking.booking_type)?.replace(/_/g, ' ')}
                         </p>
                       </div>
                     </div>

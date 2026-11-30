@@ -28,11 +28,11 @@ class ResortAvailabilityController extends Controller
     public function show(Request $request, Business $business): JsonResponse
     {
         $business->loadMissing('category');
-        if ($business->status !== 'approved' || ! ResortClassificationService::isResort($business)) {
+        if ($business->status !== 'approved' || ! ResortClassificationService::usesReservationEngine($business)) {
             return $this->errorResponse('Resort not found.', 404);
         }
         [$from, $to] = $this->range($request, allowPast: false);
-        $offerings = $business->resortOfferings()->published()->get()
+        $offerings = $business->resortOfferings()->bookableFor($business)->get()
             ->filter(fn (ResortOffering $o) => $o->requires_offering_id === null || $o->requires?->is_published)
             ->values();
 
@@ -162,7 +162,7 @@ class ResortAvailabilityController extends Controller
             abort(403);
         }
         $business->loadMissing('category');
-        if (! ResortClassificationService::isResort($business)) {
+        if (! ResortClassificationService::usesReservationEngine($business)) {
             abort(response()->json(['success' => false, 'message' => 'Availability is only for Resort businesses.'], 422));
         }
     }
