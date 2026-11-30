@@ -9,8 +9,10 @@ use App\Models\StaffActivityLog;
 use App\Models\StaffInvitation;
 use App\Models\StaffRole;
 use App\Models\User;
+use App\Rules\PhilippineMobileNumber;
 use App\Services\StaffAccountService;
 use App\Services\StaffService;
+use App\Support\PhilippineMobile;
 use App\Support\StaffPermissions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -125,7 +127,8 @@ class BusinessOwnerStaffController extends Controller
             'suffix' => ['nullable', 'string', 'max:50'],
             'gender' => ['nullable', 'in:male,female,other'],
             'date_of_birth' => ['nullable', 'date'],
-            'mobile_number' => ['nullable', 'string', 'max:20'],
+            // The registration format (S9-2); staff have no D3 duplicate rule.
+            'mobile_number' => ['nullable', 'string', 'max:20', PhilippineMobileNumber::forNewAccount('staff')],
             // A new account only: a staff account belongs to exactly one business.
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             // One or more roles (Staff Management section 5); staff_role_id still accepted.
@@ -145,6 +148,7 @@ class BusinessOwnerStaffController extends Controller
         if ((int) $business->owner_id !== (int) $request->user()->id) {
             return $this->forbiddenResponse('You do not own this business.');
         }
+        $validated['mobile_number'] = PhilippineMobile::normalize($validated['mobile_number'] ?? null);
         $validated['staff_role_ids'] = $this->roleIds($validated);
         if ($error = $this->rolesError($business, $validated['staff_role_ids'])) {
             return $this->errorResponse($error, 422);
@@ -185,7 +189,13 @@ class BusinessOwnerStaffController extends Controller
             'suffix' => ['nullable', 'string', 'max:50'],
             'gender' => ['nullable', 'in:male,female,other'],
             'date_of_birth' => ['nullable', 'date'],
-            'mobile_number' => ['nullable', 'string', 'max:20'],
+            // The registration format (S9-2); a change clears the profile's
+            // mobile_verified_at (UserProfile).
+            'mobile_number' => ['nullable', 'string', 'max:20', new PhilippineMobileNumber(
+                $staff->user?->role,
+                $staff->user_id,
+                $staff->mobile_number ?? $staff->user?->profile?->mobile_number,
+            )],
             'email' => ['required', 'email', 'max:255', 'unique:users,email,'.$staff->user_id],
             // One or more roles (Staff Management section 5); staff_role_id still accepted.
             'staff_role_ids' => ['required_without:staff_role_id', 'array', 'min:1', 'max:10'],
@@ -198,6 +208,7 @@ class BusinessOwnerStaffController extends Controller
             'profile_picture' => ['nullable', 'file', 'mimes:jpg,jpeg,png', 'max:2048'],
         ]);
 
+        $validated['mobile_number'] = PhilippineMobile::normalize($validated['mobile_number'] ?? null);
         $roleIds = $this->roleIds($validated);
         $current = $staff->roles()->pluck('staff_roles.id')->push($staff->staff_role_id)->filter()->map(fn ($id) => (int) $id)->all();
         if ($error = $this->rolesError($staff->business, array_values(array_diff($roleIds, $current)))) {

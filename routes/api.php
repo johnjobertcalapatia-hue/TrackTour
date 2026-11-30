@@ -25,7 +25,7 @@ use App\Http\Controllers\Api\StaffDashboardApiController;
 use App\Http\Controllers\Api\SocketTokenController;
 use App\Http\Controllers\Api\TripTrackingController;
 use App\Http\Controllers\Api\VerificationDocumentController;
-use App\Http\Controllers\Auth\OtpController;
+use App\Http\Controllers\Auth\RegistrationCodeController;
 use App\Http\Controllers\BusinessOwnerBookingController;
 use App\Http\Controllers\BusinessRegistrationController;
 use App\Http\Controllers\BusinessOwnerBookingManageController;
@@ -88,13 +88,27 @@ use App\Models\Municipality;
 use Illuminate\Support\Facades\Route;
 
 // ─── Public Auth Routes ──────────────────────────────────────────────
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1,auth-register');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1,auth-login');
+Route::post('/email/verification-link', [AuthController::class, 'resendTouristVerificationLink'])
+    ->middleware('throttle:5,1');
+Route::get('/email/verification-link/{id}/{hash}', [AuthController::class, 'verifyTouristEmail'])
+    ->whereNumber('id')
+    ->middleware('throttle:6,1')
+    ->name('api.tourist-email-verification.verify');
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:3,5');
 Route::post('/reset-password', [AuthController::class, 'resetPassword']);
-Route::post('/auth/send-otp', [OtpController::class, 'sendOtp'])->middleware('throttle:5,1');
-Route::post('/auth/verify-otp', [OtpController::class, 'verifyOtp'])->middleware('throttle:10,1');
-Route::post('/auth/check-email', [AuthController::class, 'checkEmail'])->middleware('throttle:30,1');
+// Every self-registration (tourist, business owner, rider) first proves the
+// email with this code; /register creates nothing without it.
+// Each sign-up step has its own throttle key (3rd argument): without one, every
+// plain throttle shares one per-IP counter, so typing the email (check-email) and
+// sending/verifying the email code used up the SMS route's 3/minute (2026-11-30).
+Route::post('/auth/registration-code', [RegistrationCodeController::class, 'send'])->middleware('throttle:5,1,registration-code');
+Route::post('/auth/registration-code/verify', [RegistrationCodeController::class, 'verify'])->middleware('throttle:10,1,registration-code-verify');
+// Stage 9: then the mobile number, by SMS (only after the email code checks out).
+Route::post('/auth/registration-mobile-code', [\App\Http\Controllers\Auth\RegistrationMobileCodeController::class, 'send'])->middleware('throttle:3,1,registration-mobile-code');
+Route::post('/auth/registration-mobile-code/verify', [\App\Http\Controllers\Auth\RegistrationMobileCodeController::class, 'verify'])->middleware('throttle:10,1,registration-mobile-code-verify');
+Route::post('/auth/check-email', [AuthController::class, 'checkEmail'])->middleware('throttle:30,1,auth-check-email');
 // Staff activation (Staff Management Stage 1): single-use, 72-hour invitation link.
 Route::get('/staff-invitations/{token}', [\App\Http\Controllers\StaffInvitationController::class, 'show'])->middleware('throttle:30,1');
 Route::post('/staff-invitations/{token}/accept', [\App\Http\Controllers\StaffInvitationController::class, 'accept'])->middleware('throttle:10,1');
@@ -126,7 +140,8 @@ Route::get('/municipalities', function () {
     $municipalities = Municipality::with('barangays:id,municipality_id,name')
         ->withCount(['destinations', 'businesses'])
         ->orderBy('name')
-        ->get(['id', 'name', 'logo', 'cover_photo']);
+        // province: the sign-up address form's Province dropdown.
+        ->get(['id', 'name', 'province', 'logo', 'cover_photo']);
 
     // Each municipal Tourism Office's logo and cover photo (landing "Where to
     // Next?" cards). Bansud's office is the Bansud Tourism Office, whose logo
@@ -176,9 +191,12 @@ Route::prefix('tourist')->group(function () {
     Route::get('/explore/{business}', [ExploreController::class, 'show']);
     Route::get('/explore/{business}/reviews', [ExploreController::class, 'reviews'])->whereNumber('business')->middleware('throttle:60,1');
     // Resort reservations Stage 6: availability calendar of a resort's published offerings.
-    Route::get('/resorts/{business}/availability', [\App\Http\Controllers\ResortAvailabilityController::class, 'show'])->whereNumber('business')->middleware('throttle:60,1');
+    // Each reservation route counts against its own limit (third throttle argument = key
+    // prefix): without it, every plain throttle shares one counter per user / IP, so
+    // browsing quotes used up the 10 reservations a minute (2026-11-30).
+    Route::get('/resorts/{business}/availability', [\App\Http\Controllers\ResortAvailabilityController::class, 'show'])->whereNumber('business')->middleware('throttle:60,1,resort-availability');
     // Resort reservations Stage 7: price a stay (read-only, no login needed).
-    Route::post('/resorts/{business}/quote', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'quote'])->whereNumber('business')->middleware('throttle:60,1');
+    Route::post('/resorts/{business}/quote', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'quote'])->whereNumber('business')->middleware('throttle:60,1,resort-quote');
 
     // Food
     Route::get('/food', [FoodController::class, 'index']);
@@ -291,9 +309,9 @@ Route::middleware('token.only')->group(function () {
         Route::post('/booking/{business}', [BookingController::class, 'store']);
         Route::post('/booking/{id}/cancel', [BookingController::class, 'cancel']);
         // Resort reservations Stage 7: reserve (pay at the resort), view, cancel before check-in.
-        Route::post('/resorts/{business}/reservations', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'store'])->whereNumber('business')->middleware('throttle:10,1');
+        Route::post('/resorts/{business}/reservations', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'store'])->whereNumber('business')->middleware('throttle:10,1,resort-reserve');
         Route::get('/reservations/{booking}', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'show'])->whereNumber('booking');
-        Route::post('/reservations/{booking}/cancel', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'cancel'])->whereNumber('booking')->middleware('throttle:20,1');
+        Route::post('/reservations/{booking}/cancel', [\App\Http\Controllers\Tourist\ResortReservationController::class, 'cancel'])->whereNumber('booking')->middleware('throttle:20,1,resort-cancel');
 
         // Transport
         Route::get('/transport', [TransportController::class, 'index']);
@@ -304,6 +322,10 @@ Route::middleware('token.only')->group(function () {
         Route::post('/transport/route', [TransportController::class, 'route']);
         Route::post('/transport/book', [TransportController::class, 'book']);
         Route::get('/transport/trip/{id}/status', [TransportController::class, 'tripStatus']);
+        Route::get('/transport/trip/{id}/chat', [\App\Http\Controllers\RideChatController::class, 'touristIndex'])->whereNumber('id');
+        Route::get('/transport/trip/{id}/chat/{conversation}/messages', [\App\Http\Controllers\RideChatController::class, 'touristMessages'])->whereNumber('id')->whereNumber('conversation');
+        Route::post('/transport/trip/{id}/chat/{conversation}/messages', [\App\Http\Controllers\RideChatController::class, 'touristSend'])->whereNumber('id')->whereNumber('conversation')->middleware('throttle:30,1');
+        Route::post('/transport/trip/{id}/chat/{conversation}/messages/read', [\App\Http\Controllers\RideChatController::class, 'touristRead'])->whereNumber('id')->whereNumber('conversation')->middleware('throttle:60,1');
         Route::post('/transport/trip/{id}/cancel', [TransportController::class, 'cancelTrip']);
         Route::post('/transport/trip/{id}/destination-change/preview', [TransportController::class, 'previewDestinationChange'])->middleware('throttle:20,1');
         Route::post('/transport/trip/{id}/destination-change', [TransportController::class, 'confirmDestinationChange'])->middleware('throttle:10,1');
@@ -420,6 +442,13 @@ Route::middleware('token.only')->group(function () {
             // Resort reservations Stage 7: the resort's cancellation policy
             Route::get('/businesses/{business}/resort-policy', [\App\Http\Controllers\ResortPolicyController::class, 'show']);
             Route::put('/businesses/{business}/resort-policy', [\App\Http\Controllers\ResortPolicyController::class, 'update'])->middleware('throttle:30,1');
+            // Hotels Phase 2: physical rooms and their maintenance / out-of-order dates
+            Route::get('/businesses/{business}/hotel-rooms', [\App\Http\Controllers\HotelRoomController::class, 'index']);
+            Route::post('/businesses/{business}/hotel-rooms', [\App\Http\Controllers\HotelRoomController::class, 'store'])->middleware('throttle:30,1,hotel-rooms');
+            Route::put('/businesses/{business}/hotel-rooms/{room}', [\App\Http\Controllers\HotelRoomController::class, 'update'])->whereNumber('room')->middleware('throttle:60,1,hotel-rooms-update');
+            Route::delete('/businesses/{business}/hotel-rooms/{room}', [\App\Http\Controllers\HotelRoomController::class, 'destroy'])->whereNumber('room');
+            Route::post('/businesses/{business}/hotel-rooms/{room}/maintenance', [\App\Http\Controllers\HotelRoomController::class, 'maintenanceStore'])->whereNumber('room')->middleware('throttle:30,1,hotel-room-maintenance');
+            Route::delete('/businesses/{business}/hotel-room-maintenance/{maintenance}', [\App\Http\Controllers\HotelRoomController::class, 'maintenanceDestroy'])->whereNumber('maintenance');
             Route::put('/businesses/{business}/payment-methods', [BusinessOwnerBusinessManageController::class, 'updatePaymentMethods']);
             Route::get('/businesses/{business}/payments', [BusinessOwnerPaymentController::class, 'index']);
             Route::get('/businesses/{business}/payments/{order}', [BusinessOwnerPaymentController::class, 'show']);
@@ -491,6 +520,11 @@ Route::middleware('token.only')->group(function () {
             Route::get('/bookings', [BusinessOwnerBookingController::class, 'index']);
             Route::get('/bookings/{booking}', [BusinessOwnerBookingController::class, 'show']);
             Route::patch('/bookings/{id}/status', [BusinessOwnerBookingManageController::class, 'updateStatus']);
+            // Hotels Phase 3: physical rooms for a confirmed hotel reservation (own throttle keys).
+            Route::get('/bookings/{booking}/rooms', [\App\Http\Controllers\HotelRoomAssignmentController::class, 'show'])->whereNumber('booking');
+            Route::put('/bookings/{booking}/rooms', [\App\Http\Controllers\HotelRoomAssignmentController::class, 'update'])->whereNumber('booking')->middleware('throttle:60,1,hotel-room-assign');
+            Route::post('/bookings/{booking}/rooms/auto', [\App\Http\Controllers\HotelRoomAssignmentController::class, 'auto'])->whereNumber('booking')->middleware('throttle:30,1,hotel-room-auto');
+            Route::delete('/bookings/{booking}/rooms/{item}', [\App\Http\Controllers\HotelRoomAssignmentController::class, 'destroy'])->whereNumber('booking')->whereNumber('item')->middleware('throttle:60,1,hotel-room-unassign');
 
             // Promotions
             Route::get('/promotions', [BusinessOwnerPromotionController::class, 'index']);
@@ -717,6 +751,8 @@ Route::middleware('token.only')->group(function () {
         // Onboarding: application → appointment → tracker (pending riders).
         Route::get('/onboarding', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'show']);
         Route::post('/onboarding/application', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'submitApplication'])->middleware('throttle:20,1');
+        // Registration policy (2026-11-30): renewed / completed registration while it blocks activation.
+        Route::post('/onboarding/registration', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'updateRegistration'])->middleware('throttle:10,1,rider-registration-update');
         Route::get('/onboarding/slots', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'slots']);
         Route::post('/onboarding/appointment', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'book'])->middleware('throttle:20,1');
         Route::delete('/onboarding/appointment', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'cancel']);
@@ -734,6 +770,10 @@ Route::middleware('token.only')->group(function () {
         Route::delete('/deliveries/{delivery}/review', [RiderDeliveryController::class, 'releaseReview']);
         Route::get('/deliveries/active', [RiderDeliveryController::class, 'active']);
         Route::get('/deliveries/completed', [RiderDeliveryController::class, 'completed']);
+        Route::get('/deliveries/{delivery}/ride-chat', [\App\Http\Controllers\RideChatController::class, 'riderIndex'])->whereNumber('delivery');
+        Route::get('/deliveries/{delivery}/ride-chat/messages', [\App\Http\Controllers\RideChatController::class, 'riderMessages'])->whereNumber('delivery');
+        Route::post('/deliveries/{delivery}/ride-chat/messages', [\App\Http\Controllers\RideChatController::class, 'riderSend'])->whereNumber('delivery')->middleware('throttle:30,1');
+        Route::post('/deliveries/{delivery}/ride-chat/read', [\App\Http\Controllers\RideChatController::class, 'riderRead'])->whereNumber('delivery')->middleware('throttle:60,1');
         Route::patch('/deliveries/{delivery}/status', [RiderDeliveryController::class, 'updateStatus']);
         Route::post('/deliveries/{delivery}/cancel-ride', [RiderDeliveryController::class, 'cancelRide']);
         // SOS (2026-11-18): alerts the Bansud Tourism Office; the customer is never told.
@@ -943,6 +983,8 @@ Route::middleware('token.only')->group(function () {
 
         // Notifications
         Route::get('/notifications', [AdminNotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [AdminNotificationController::class, 'unreadCount']);
+        Route::post('/notifications/{id}/read', [AdminNotificationController::class, 'markRead'])->whereNumber('id');
         Route::post('/notifications/mark-all-read', [AdminNotificationController::class, 'markAllRead']);
 
         // System maintenance notices (sent to business owners, riders, tourists or everyone)
@@ -1017,6 +1059,8 @@ Route::middleware('token.only')->group(function () {
         Route::post('/applicants/{rider}/decision', [$c, 'decision'])->whereNumber('rider');
         Route::post('/applicants/{rider}/requirements/verify', [$c, 'verifyRequirements'])->whereNumber('rider');
         Route::post('/applicants/{rider}/requirements/return', [$c, 'returnRequirements'])->whereNumber('rider');
+        // Rider onboarding Phase A (R6): allow a plate another active rider uses (reason required, audited).
+        Route::post('/applicants/{rider}/plate-override', [$c, 'plateOverride'])->whereNumber('rider')->middleware('throttle:20,1,onboarding-plate-override');
         Route::post('/applicants/{rider}/quick-approve', [$c, 'quickApprove'])->whereNumber('rider');
         Route::post('/applicants/{rider}/reschedule', [$c, 'reschedule'])->whereNumber('rider');
     });
@@ -1090,6 +1134,17 @@ Route::middleware('token.only')->group(function () {
         Route::post('/payouts/{payout}/reject', [AdminPayoutController::class, 'reject']);
         Route::get('/payouts/{payout}/proof', [AdminPayoutController::class, 'proof']);
         Route::get('/payouts/{payout}/earnings/{earning}', [AdminPayoutController::class, 'investigate']);
+
+        // Notifications and notices (Municipal Office plan Stage 5, decision D4): the
+        // officer's own inbox; Bansud's notices plus this town's local notices, sent to
+        // its own business owners, staff and riders.
+        Route::get('/notifications', [AdminNotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [AdminNotificationController::class, 'unreadCount']);
+        Route::post('/notifications/{id}/read', [AdminNotificationController::class, 'markRead'])->whereNumber('id');
+        Route::post('/notifications/mark-all-read', [AdminNotificationController::class, 'markAllRead']);
+        Route::get('/system-notices', [\App\Http\Controllers\Admin\AdminSystemNoticeController::class, 'index']);
+        Route::post('/system-notices', [\App\Http\Controllers\Admin\AdminSystemNoticeController::class, 'store'])->middleware('throttle:10,1');
+        Route::post('/system-notices/{notice}/cancel', [\App\Http\Controllers\Admin\AdminSystemNoticeController::class, 'cancel'])->whereNumber('notice');
 
         Route::get('/cash-advances', [AdminPurchasingCashController::class, 'advanceOverview']);
         Route::post('/riders/{rider}/cash-fund/advances', [AdminPurchasingCashController::class, 'recordAdvance']);

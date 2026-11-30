@@ -79,6 +79,61 @@ class MunicipalScopeService
             ->where('users.municipality_id', $municipalityId);
     }
 
+    /** Staff accounts working at any business in the municipality. */
+    public function staff(int $municipalityId): Builder
+    {
+        return User::query()
+            ->where('users.role', 'staff')
+            ->whereHas('staff.business', fn (Builder $b) => $b->where('municipality_id', $municipalityId));
+    }
+
+    /**
+     * Municipal Office plan Stage 5 (decision D4): who a local notice reaches.
+     * business_owners → owners and their staff; riders → riders; partners → all
+     * three. Tourists are never local-notice recipients.
+     */
+    public function noticeRecipients(int $municipalityId, string $audience): Builder
+    {
+        $owners = in_array($audience, ['business_owners', 'partners'], true);
+        $riders = in_array($audience, ['riders', 'partners'], true);
+
+        return User::query()->where(function (Builder $q) use ($municipalityId, $owners, $riders) {
+            $q->whereRaw('1 = 0');
+            if ($owners) {
+                $q->orWhereIn('users.id', $this->businessOwners($municipalityId)->select('users.id'))
+                    ->orWhereIn('users.id', $this->staff($municipalityId)->select('users.id'));
+            }
+            if ($riders) {
+                $q->orWhereIn('users.id', $this->riders($municipalityId)->select('users.id'));
+            }
+        });
+    }
+
+    /**
+     * The municipalities a user belongs to, for local notices: a rider's own; a
+     * business owner's account, profile and business towns; a staff member's
+     * business towns. Others (tourists, offices) belong to none.
+     *
+     * @return list<int>
+     */
+    public function municipalityIdsFor(User $user): array
+    {
+        $ids = match ($user->role) {
+            User::ROLE_RIDER => [$user->municipality_id],
+            User::ROLE_BUSINESS_OWNER => [
+                $user->municipality_id,
+                $user->profile?->municipality_id,
+                ...$user->businesses()->pluck('municipality_id')->all(),
+            ],
+            'staff' => Business::query()
+                ->whereIn('id', $user->staff()->select('business_id'))
+                ->pluck('municipality_id')->all(),
+            default => [],
+        };
+
+        return array_values(array_unique(array_map('intval', array_filter($ids, fn ($id) => $id !== null))));
+    }
+
     public function tourists(int $municipalityId): Builder
     {
         return User::query()

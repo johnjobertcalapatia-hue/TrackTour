@@ -81,6 +81,23 @@ describe('Bansud admin navigation (tourism-focused)', () => {
     }
   })
 
+  it('badges Cashouts with what waits on Bansud and Notifications with the unread count', async () => {
+    api.get.mockImplementation((url: string) =>
+      Promise.resolve(
+        url === '/admin/payouts/summary' ? { pending_count: 9, bansud_action_count: 5 }
+          : url === '/admin/notifications/unread-count' ? { count: 2 }
+            : { stats: { pending_verifications: 0, pending_review: 0, total_municipalities: 15 } },
+      ),
+    )
+    renderAt('/admin/dashboard')
+    const nav = screen.getByRole('navigation', { name: 'Admin navigation' })
+
+    // The server's Bansud count (not every pending request in the district).
+    expect(await within(within(nav).getByRole('link', { name: /Cashouts/ })).findByLabelText('5 waiting')).toHaveTextContent('5')
+    expect(await within(within(nav).getByRole('link', { name: /Notifications/ })).findByLabelText('2 unread')).toHaveTextContent('2')
+    expect(api.get).toHaveBeenCalledWith('/admin/payouts/summary')
+  })
+
   it('shows merged modules as tabs inside their parent module', () => {
     renderAt('/admin/users/tourists')
     expect(screen.getByText('tourists page')).toBeInTheDocument()

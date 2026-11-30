@@ -46,7 +46,7 @@ export interface RegistrationOffice {
 }
 
 export interface OnboardingDocument {
-  key: 'drivers_license_front' | 'drivers_license_back' | 'or_cr_image' | 'nbi_clearance'
+  key: 'drivers_license_front' | 'drivers_license_back' | 'or_image' | 'cr_image' | 'or_cr_image' | 'vehicle_photo' | 'temporary_plate_photo' | 'nbi_clearance'
   name: string
   uploaded: boolean
   required: boolean
@@ -73,10 +73,37 @@ export interface RiderOnboardingState {
     vehicle_year: number | null
     license_number: string | null
     license_expiry: string | null
+    // Rider onboarding Phase A (vehicle details).
+    vehicle_make_unlisted?: boolean
+    vehicle_mv_file_number?: string | null
+    vehicle_temporary_id_type?: string | null
+    vehicle_engine_cc?: number | null
+    vehicle_color?: string | null
+    vehicle_fuel_type?: string | null
+    vehicle_chassis_number?: string | null
+    vehicle_registration_status?: string | null
+    vehicle_registration_expiry?: string | null
+    /** 2 = Phase A form; null = sent with the earlier form (kept valid). */
+    form_version?: number | null
     documents: OnboardingDocument[]
   }
+  /** Phase A: what the vehicle form offers and allows (the server's rules). */
+  vehicle_options?: VehicleOptions
+  /** Registration policy: why the vehicle cannot be activated yet (null when it can). */
+  activation_blocker?: string | null
   appointment: OnboardingAppointment | null
   stages: OnboardingStage[]
+}
+
+export interface VehicleOptions {
+  vehicles: { key: string; label: string; motorized: boolean; services: string[]; brand_group: 'two_wheel' | 'four_wheel' | 'bicycle' }[]
+  brands: Record<'two_wheel' | 'four_wheel' | 'bicycle', string[]>
+  fuel_types: Record<string, string>
+  registration_statuses: Record<string, string>
+  temporary_id_types?: Record<string, string>
+  plate: { min: number; max: number; formats: Record<string, { label: string; source: 'official' | 'secondary' }> }
+  engine_cc: { min: number; max: number }
+  year: { min: number; max: number }
 }
 
 export interface ApplicantSummary {

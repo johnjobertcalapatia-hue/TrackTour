@@ -29,6 +29,11 @@ class User extends Authenticatable
         return $this->email_verified_at !== null;
     }
 
+    public function requiresEmailVerification(): bool
+    {
+        return $this->role === self::ROLE_TOURIST && ! $this->hasVerifiedEmail();
+    }
+
     public function markEmailAsVerified(): bool
     {
         if ($this->hasVerifiedEmail()) {

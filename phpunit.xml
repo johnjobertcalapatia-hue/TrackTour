@@ -29,6 +29,10 @@
         <server name="DB_DATABASE" value=":memory:"/>
         <server name="DB_URL" value=""/>
         <server name="MAIL_MAILER" value="array"/>
+        <server name="SMS_DRIVER" value="array"/>
+        <server name="PHILSMS_BASE_URL" value="https://app.philsms.com/api/v3"/>
+        <server name="PHILSMS_API_TOKEN" value=""/>
+        <server name="PHILSMS_SENDER_ID" value=""/>
         <server name="QUEUE_CONNECTION" value="sync"/>
         <server name="SESSION_DRIVER" value="array"/>
         <server name="PULSE_ENABLED" value="false"/>
@@ -47,6 +51,11 @@
         <env name="DB_DATABASE" value=":memory:" force="true"/>
         <env name="DB_URL" value="" force="true"/>
         <env name="MAIL_MAILER" value="array" force="true"/>
+        <env name="SMS_DRIVER" value="array" force="true"/>
+        <!-- Tests never use a developer's real PhilSMS settings from .env (their Http fakes target app.philsms.com). -->
+        <env name="PHILSMS_BASE_URL" value="https://app.philsms.com/api/v3" force="true"/>
+        <env name="PHILSMS_API_TOKEN" value="" force="true"/>
+        <env name="PHILSMS_SENDER_ID" value="" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="SESSION_DRIVER" value="array" force="true"/>
         <env name="PULSE_ENABLED" value="false" force="true"/>

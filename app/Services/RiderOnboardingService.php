@@ -17,12 +17,15 @@ use App\Models\RiderTrainingAvailability;
 use App\Models\RiderTrainingSchedule;
 use App\Models\TourismSetting;
 use App\Models\User;
+use App\Support\RiderVehicleRules;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Grab-style rider onboarding: automatic scheduling, manual evaluation,
@@ -56,9 +59,19 @@ class RiderOnboardingService
     public const DOCUMENTS = [
         'drivers_license_front' => "Driver's license (front)",
         'drivers_license_back' => "Driver's license (back)",
-        'or_cr_image' => 'Vehicle OR/CR',
+        // Phase A (2026-11-30): separate OR and CR, and a vehicle photo. The combined
+        // OR/CR file of the earlier form stays valid for riders who sent it.
+        'or_image' => 'Official Receipt (OR)',
+        'cr_image' => 'Certificate of Registration (CR)',
+        'or_cr_image' => 'Vehicle OR/CR (one file, earlier form)',
+        'vehicle_photo' => 'Vehicle photo',
+        // R2 (revised): registered vehicle still waiting for its physical plate.
+        'temporary_plate_photo' => 'Temporary plate photo',
         'nbi_clearance' => 'NBI or police clearance',
     ];
+
+    /** Phase A form version stored with each application. */
+    public const VEHICLE_FORM_VERSION = 2;
 
     /** Application status — separate from the account status. */
     public const STATUS_PENDING_REVIEW = 'pending_review';
@@ -132,7 +145,8 @@ class RiderOnboardingService
 
     public function __construct(
         private AccountModerationService $moderation,
-        private MunicipalScopeService $scope
+        private MunicipalScopeService $scope,
+        private OfficeAlertService $alerts
     ) {}
 
     // ------------------------------------------------------------------
@@ -147,19 +161,69 @@ class RiderOnboardingService
             throw new OnboardingException('Your requirements are already verified. Contact the Tourism Office if something needs to change.');
         }
 
-        $detail = DB::transaction(function () use ($rider, $data, $files) {
+        // Two riders submitting the same plate at once: one at a time per plate.
+        $plateLock = filled($data['vehicle_plate_number'] ?? null) && empty($data['no_plate_yet'])
+            ? Cache::lock('rider-plate:'.RiderVehicleRules::plateKey((string) $data['vehicle_plate_number']), 10) : null;
+        $plateLock?->block(5);
+
+        try {
+            $detail = $this->saveApplication($rider, $data, $files);
+        } finally {
+            $plateLock?->release();
+        }
+
+        // Training is scheduled only after the requirements are verified.
+        $this->alerts->riderApplication($rider, $detail);
+        $this->notify($rider, 'Requirements received', 'The Tourism Office is reviewing your requirements. Your training will be scheduled once they are verified.');
+
+        return $detail->fresh();
+    }
+
+    /** @param array<string, UploadedFile|null> $files */
+    private function saveApplication(User $rider, array $data, array $files): RiderDetail
+    {
+        return DB::transaction(function () use ($rider, $data, $files) {
             $detail = RiderDetail::firstOrCreate(['user_id' => $rider->id], ['current_service' => User::SERVICE_FOOD]);
             $services = array_values(array_unique($data['requested_services']));
+
+            $vehicle = (string) $data['vehicle_type'];
+            $motorized = RiderVehicleRules::isMotorized($vehicle);
+            // R2 (revised): "no plate yet" = registered, physical plate not released yet.
+            $noPlate = $motorized && ! empty($data['no_plate_yet']);
+            $plateRaw = $motorized && ! $noPlate ? trim((string) ($data['vehicle_plate_number'] ?? '')) : '';
+            $plateKey = $plateRaw !== '' ? RiderVehicleRules::plateKey($plateRaw) : null;
+            $unlisted = ($data['vehicle_make'] ?? null) === RiderVehicleRules::OTHER;
+            $fuel = $motorized ? ($data['vehicle_fuel_type'] ?? null) : null;
+
+            // R6: a plate already used by another active rider is refused, unless the
+            // Tourism Office allowed it for this rider (override with a reason).
+            if ($plateKey !== null && $detail->plate_override_key !== $plateKey && $this->plateHolders($plateKey, $rider->id)->isNotEmpty()) {
+                throw ValidationException::withMessages(['vehicle_plate_number' => 'This plate number is already registered to another TrackTour rider. If this is your vehicle, contact the Tourism Office to review it.']);
+            }
 
             $attributes = [
                 'requested_services' => $services,
                 'current_service' => in_array($detail->current_service, $services, true) ? $detail->current_service : $services[0],
-                'vehicle_type' => $data['vehicle_type'],
-                'vehicle_make' => $data['vehicle_make'] ?? null,
-                'vehicle_model' => $data['vehicle_model'] ?? null,
-                // A bicycle (food delivery only) has no plate or driver's license.
-                'vehicle_plate_number' => filled($data['vehicle_plate_number'] ?? null) ? strtoupper((string) $data['vehicle_plate_number']) : null,
+                'vehicle_type' => $vehicle,
+                // A bicycle records no brand, model or color (product owner, 2026-11-30).
+                'vehicle_make' => ! $motorized ? null : ($unlisted ? trim((string) $data['vehicle_make_other']) : ($data['vehicle_make'] ?? null)),
+                'vehicle_make_unlisted' => $motorized && $unlisted,
+                'vehicle_model' => $motorized && isset($data['vehicle_model']) ? trim((string) $data['vehicle_model']) : null,
+                // A bicycle (food delivery only) has no plate, engine CC, OR/CR or driver's license.
+                'vehicle_plate_number' => $plateKey !== null ? RiderVehicleRules::plateDisplay($plateRaw) : null,
+                'vehicle_plate_original' => $plateKey !== null ? mb_substr($plateRaw, 0, 30) : null,
+                'vehicle_plate_key' => $plateKey,
+                // R2: the MV File / conduction sticker number is kept apart and is never a plate.
+                'vehicle_mv_file_number' => $noPlate ? strtoupper(RiderVehicleRules::mvFileDisplay($data['vehicle_mv_file_number'] ?? '')) : null,
+                'vehicle_temporary_id_type' => $noPlate ? ($data['vehicle_temporary_id_type'] ?? null) : null,
                 'vehicle_year' => $data['vehicle_year'] ?? null,
+                'vehicle_engine_cc' => RiderVehicleRules::needsEngineCc($vehicle, $fuel) ? (int) $data['vehicle_engine_cc'] : null,
+                'vehicle_color' => $motorized && isset($data['vehicle_color']) ? trim((string) $data['vehicle_color']) : null,
+                'vehicle_fuel_type' => $fuel,
+                'vehicle_chassis_number' => $motorized && filled($data['vehicle_chassis_number'] ?? null) ? strtoupper(trim((string) $data['vehicle_chassis_number'])) : null,
+                'vehicle_registration_status' => $motorized ? ($data['vehicle_registration_status'] ?? null) : null,
+                'vehicle_registration_expiry' => $motorized && ($data['vehicle_registration_status'] ?? null) !== 'in_process' ? ($data['vehicle_registration_expiry'] ?? null) : null,
+                'vehicle_form_version' => self::VEHICLE_FORM_VERSION,
                 'license_number' => $data['license_number'] ?? null,
                 'license_expiry' => $data['license_expiry'] ?? null,
                 'application_submitted_at' => now(),
@@ -184,11 +248,6 @@ class RiderOnboardingService
 
             return $detail;
         });
-
-        // Training is scheduled only after the requirements are verified.
-        $this->notify($rider, 'Requirements received', 'The Tourism Office is reviewing your requirements. Your training will be scheduled once they are verified.');
-
-        return $detail->fresh();
     }
 
     /** Phase 1 → 2: the Tourism Office verified and validated the requirements. */
@@ -242,10 +301,217 @@ class RiderOnboardingService
 
     public function missingDocuments(?RiderDetail $detail): array
     {
-        // A bicycle needs no driver's license or OR/CR.
-        $required = $detail?->vehicle_type === 'bicycle' ? [] : ['drivers_license_front', 'drivers_license_back', 'or_cr_image'];
+        return array_values(array_filter($this->requiredDocuments($detail), fn ($field) => ! filled($detail?->getAttribute($field))));
+    }
 
-        return array_values(array_filter($required, fn ($field) => ! filled($detail?->getAttribute($field))));
+    /**
+     * Documents a rider must have, by vehicle (Phase A, R4/R5):
+     * - bicycle: a photo of the bicycle; no driver's license, OR or CR;
+     * - motorized: driver's license (front and back), OR and CR (or the one
+     *   combined OR/CR file of the earlier form) and a vehicle photo.
+     * Applications sent with the earlier form keep their old requirements, so no
+     * rider has to re-upload only because the form changed.
+     *
+     * @return list<string>
+     */
+    public function requiredDocuments(?RiderDetail $detail): array
+    {
+        $earlierForm = $detail?->application_submitted_at !== null && $detail?->vehicle_form_version === null;
+        if ($detail?->vehicle_type === 'bicycle') {
+            return $earlierForm ? [] : ['vehicle_photo'];
+        }
+
+        $registration = filled($detail?->or_cr_image) ? ['or_cr_image'] : ['or_image', 'cr_image'];
+        $temporaryPlate = filled($detail?->vehicle_mv_file_number) ? ['temporary_plate_photo'] : [];
+
+        return array_merge(['drivers_license_front', 'drivers_license_back'], $registration, $earlierForm ? [] : ['vehicle_photo'], $temporaryPlate);
+    }
+
+    /**
+     * Other active riders using this plate (comparison key). Rejected accounts do
+     * not hold a plate. Rows saved before Phase A have no key: their plate is
+     * compared with spaces and dashes removed.
+     */
+    public function plateHolders(string $key, ?int $exceptUserId = null): Collection
+    {
+        return RiderDetail::query()
+            ->where(fn ($q) => $q->where('vehicle_plate_key', $key)
+                ->orWhere(fn ($legacy) => $legacy->whereNull('vehicle_plate_key')->whereNotNull('vehicle_plate_number')
+                    ->whereRaw("UPPER(REPLACE(REPLACE(vehicle_plate_number, ' ', ''), '-', '')) = ?", [$key])))
+            ->when($exceptUserId, fn ($q) => $q->where('user_id', '!=', $exceptUserId))
+            ->whereHas('user', fn ($u) => $u->where('account_status', '!=', User::ACCOUNT_STATUS_REJECTED))
+            ->get();
+    }
+
+    /**
+     * R6: the Tourism Office allows this rider to use a plate another active rider
+     * already uses (reason required; recorded in the approval history and the log).
+     */
+    public function allowDuplicatePlate(User $rider, User $actor, string $plate, string $reason): RiderDetail
+    {
+        $this->assertApplicant($rider);
+        if ($problem = RiderVehicleRules::plateProblem($plate)) {
+            throw new OnboardingException($problem);
+        }
+        if (mb_strlen(trim($reason)) < 5) {
+            throw new OnboardingException('Say why this plate may be used by more than one rider.');
+        }
+        $key = RiderVehicleRules::plateKey($plate);
+        $detail = RiderDetail::firstOrCreate(['user_id' => $rider->id], ['current_service' => User::SERVICE_FOOD]);
+        $detail->forceFill(['plate_override_key' => $key, 'plate_override_reason' => trim($reason), 'plate_override_by' => $actor->id, 'plate_override_at' => now()])->save();
+
+        $this->record($rider, $actor, 'plate_override', [], "Plate {$key}: ".trim($reason));
+        $this->log($actor, 'plate_override', 'Allowed a duplicate plate for %s.', $rider);
+        $this->notify($rider, 'Plate number reviewed', 'The Tourism Office allowed your plate number. You can now submit your application with it.');
+
+        return $detail->fresh();
+    }
+
+    /**
+     * The rider updates the vehicle registration (renewed, or completed with its plate)
+     * while activation is blocked by it. Only registration fields and the OR/CR change;
+     * the application keeps its progress. The office sees it flagged.
+     *
+     * @param  array<string, UploadedFile|null>  $files
+     */
+    public function updateRegistration(User $rider, array $data, array $files): RiderDetail
+    {
+        $this->assertApplicant($rider);
+        $detail = $rider->riderDetail;
+        if (! $detail?->application_submitted_at || $this->activationBlocker($detail) === null) {
+            throw new OnboardingException('Your vehicle registration does not need an update.');
+        }
+        $plate = trim((string) ($data['vehicle_plate_number'] ?? ''));
+        $key = $plate !== '' ? RiderVehicleRules::plateKey($plate) : null;
+        $temporaryId = trim((string) ($data['vehicle_mv_file_number'] ?? ''));
+        $registered = $data['vehicle_registration_status'] !== 'in_process';
+        if ($registered && $key === null && ! $detail->vehicle_plate_key && $temporaryId === '' && ! $detail->vehicle_mv_file_number) {
+            throw ValidationException::withMessages(['vehicle_plate_number' => 'Enter the plate number, or the MV File / conduction sticker number of your temporary plate.']);
+        }
+        if ($temporaryId !== '' && $key === null && ! ($files['temporary_plate_photo'] ?? null) instanceof UploadedFile && ! $detail->temporary_plate_photo) {
+            throw ValidationException::withMessages(['temporary_plate_photo' => 'Upload a photo of your temporary plate.']);
+        }
+        if ($key !== null && $key !== $detail->vehicle_plate_key && $detail->plate_override_key !== $key && $this->plateHolders($key, $rider->id)->isNotEmpty()) {
+            throw ValidationException::withMessages(['vehicle_plate_number' => 'This plate number is already registered to another TrackTour rider. If this is your vehicle, contact the Tourism Office to review it.']);
+        }
+
+        DB::transaction(function () use ($rider, $detail, $data, $files, $plate, $key) {
+            $attributes = [
+                'vehicle_registration_status' => $data['vehicle_registration_status'],
+                'vehicle_registration_expiry' => $data['vehicle_registration_status'] === 'in_process' ? null : ($data['vehicle_registration_expiry'] ?? null),
+                'registration_updated_at' => now(),
+            ];
+            if ($key !== null) {
+                // The physical plate is out: it replaces the temporary identifier.
+                $attributes += ['vehicle_plate_number' => RiderVehicleRules::plateDisplay($plate), 'vehicle_plate_original' => mb_substr($plate, 0, 30), 'vehicle_plate_key' => $key,
+                    'vehicle_mv_file_number' => null, 'vehicle_temporary_id_type' => null];
+            } elseif ($temporaryId !== '') {
+                $attributes += ['vehicle_mv_file_number' => strtoupper(RiderVehicleRules::mvFileDisplay($temporaryId)), 'vehicle_temporary_id_type' => $data['vehicle_temporary_id_type']];
+            }
+            foreach (['or_image', 'cr_image', 'temporary_plate_photo'] as $field) {
+                if (($files[$field] ?? null) instanceof UploadedFile) {
+                    $attributes[$field] = $files[$field]->store("riders/{$rider->id}", 'local');
+                }
+            }
+            $detail->forceFill($attributes)->save();
+            ActivityLog::record('rider_onboarding.registration_updated', sprintf('Rider application %s: vehicle registration updated (%s).', $detail->application_reference, $rider->email), $rider);
+        });
+
+        return $detail->fresh();
+    }
+
+    /**
+     * Why this vehicle cannot be activated yet, or null (product owner, 2026-11-30):
+     * no motorized vehicle that requires registration is activated without a valid
+     * one. Registration in process or expired: the rider may apply and train, but is
+     * not activated until the registration is valid. Applications sent with the
+     * earlier form had no registration fields; their documents are checked at the
+     * interview (vehicle documents checklist), as before.
+     */
+    public function activationBlocker(?RiderDetail $detail): ?string
+    {
+        if (! $detail || ! RiderVehicleRules::isMotorized($detail->vehicle_type) || $detail->vehicle_form_version === null) {
+            return null;
+        }
+        $status = $detail->vehicle_registration_status;
+        $expiry = $detail->vehicle_registration_expiry;
+        if ($status === 'registered' && $expiry && ! $expiry->isPast()) {
+            // R2 (revised): a registered vehicle awaiting its physical plate is activated only
+            // after the Tourism Office verified its OR/CR and temporary plate.
+            if (filled($detail->vehicle_mv_file_number) && $detail->requirements_verified_at === null) {
+                return 'This vehicle is waiting for its physical plate. The Tourism Office must verify the OR/CR and the temporary plate before activation.';
+            }
+            if (! filled($detail->vehicle_plate_key) && ! filled($detail->vehicle_mv_file_number)) {
+                return 'This vehicle cannot be activated without its plate number, or the MV File / conduction sticker number of its temporary plate.';
+            }
+
+            return null;
+        }
+
+        return match (true) {
+            $status === 'in_process' => 'This vehicle cannot be activated until its registration is complete. Ask the rider to update the application with the new registration.',
+            $status === 'expired', $expiry?->isPast() => 'This vehicle cannot be activated with an expired registration. Ask the rider to renew it and update the application.',
+            default => 'This vehicle cannot be activated without a valid registration.',
+        };
+    }
+
+    /**
+     * What the Tourism Office should look at before verifying (never a decision).
+     *
+     * @return list<array{key: string, label: string}>
+     */
+    public function vehicleReviewFlags(?RiderDetail $detail): array
+    {
+        if (! $detail || ! $detail->application_submitted_at) {
+            return [];
+        }
+        $flags = [];
+        $add = function (string $key, string $label) use (&$flags) {
+            $flags[] = ['key' => $key, 'label' => $label];
+        };
+        $motorized = RiderVehicleRules::isMotorized($detail->vehicle_type);
+
+        if ($detail->vehicle_form_version === null) {
+            $add('earlier_form', 'Sent with the earlier form: some vehicle details were not asked for.');
+        }
+        if ($detail->vehicle_mv_file_number) {
+            $type = RiderVehicleRules::TEMPORARY_ID_TYPES[$detail->vehicle_temporary_id_type] ?? 'MV File / conduction sticker number';
+            $add('awaiting_plate', "Registered, physical plate not released yet. {$type} {$detail->vehicle_mv_file_number} (not a plate number): check the OR/CR and the temporary plate photo before activation.");
+        }
+        if ($detail->vehicle_plate_key && RiderVehicleRules::plateFormat($detail->vehicle_plate_key) === null) {
+            $add('plate_format_unrecognized', "Plate {$detail->vehicle_plate_number} does not match a listed format. Check it against the OR/CR.");
+        }
+        if ($detail->vehicle_plate_key) {
+            $others = $this->plateHolders($detail->vehicle_plate_key, $detail->user_id);
+            if ($others->isNotEmpty()) {
+                $add('duplicate_plate', 'The same plate is on another active rider: '.$others->map(fn ($o) => $o->application_reference ?: "rider #{$o->user_id}")->join(', ').'.');
+            }
+        }
+        if ($detail->plate_override_key) {
+            $by = $detail->plate_override_by ? User::find($detail->plate_override_by)?->full_name : null;
+            $add('plate_override', "Duplicate plate {$detail->plate_override_key} allowed".($by ? " by {$by}" : '').": {$detail->plate_override_reason}");
+        }
+        if ($detail->vehicle_make_unlisted) {
+            $add('brand_unlisted', "Brand typed under Other: {$detail->vehicle_make}.");
+        }
+        if ($motorized && $detail->vehicle_registration_status === 'expired') {
+            $add('registration_expired', 'The rider says the registration is expired.');
+        } elseif ($motorized && $detail->vehicle_registration_status === 'registered' && $detail->vehicle_registration_expiry?->isPast()) {
+            $add('registration_expired', 'The registration expiry date ('.$detail->vehicle_registration_expiry->toDateString().') has passed.');
+        } elseif ($motorized && $detail->vehicle_registration_status === 'in_process') {
+            $add('registration_in_process', 'Registration still in process.');
+        }
+        if ($motorized && filled($detail->or_cr_image) && ! filled($detail->or_image)) {
+            $add('combined_or_cr', 'OR and CR are in one file (earlier form).');
+        }
+        if ($detail->registration_updated_at) {
+            $add('registration_updated', 'The rider updated the registration on '.$detail->registration_updated_at->timezone('Asia/Manila')->format('M j, Y').'. Check the new OR/CR.');
+        }
+        if ($motorized) {
+            $add('check_documents', 'Compare the brand, model, year, engine CC, plate and chassis number with the OR/CR.');
+        }
+
+        return $flags;
     }
 
     // ------------------------------------------------------------------
@@ -834,6 +1100,11 @@ class RiderOnboardingService
         $rider->loadMissing('riderDetail');
         // Accounts created before onboarding (e.g. seeded test riders) may lack a details row.
         $detail = $rider->riderDetail ?? $rider->riderDetail()->create([]);
+        // Registration policy (product owner, 2026-11-30): a motorized vehicle is never
+        // activated without a valid registration. The rider may still apply and train.
+        if ($blocker = $this->activationBlocker($detail)) {
+            throw new OnboardingException($blocker);
+        }
 
         return DB::transaction(function () use ($rider, $actor, $services, $requested, $remarks, $moderationRemarks, $detail) {
             foreach ($requested as $service) {

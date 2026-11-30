@@ -165,6 +165,42 @@ class MunicipalCashoutTest extends TestCase
             ->assertJsonPath('data.review.approved_by.office', 'Bansud Tourism Office');
     }
 
+    public function test_bansuds_sidebar_count_is_what_waits_on_bansud(): void
+    {
+        $pinamalayan = Municipality::create(['name' => 'Pinamalayan', 'district' => '2nd', 'province' => 'Oriental Mindoro']); // no office
+        $count = fn () => $this->actingAs($this->bansudAdmin, 'sanctum')->getJson('/api/admin/payouts/summary')->assertOk()->json('data.bansud_action_count');
+
+        $gloriaPending = $this->cashoutFor($this->gloriaRider, 80);           // Gloria reviews it: not Bansud's
+        $bansudPending = $this->cashoutFor($this->bansudRider, 50);           // Bansud reviews it
+        $this->cashoutFor($this->user('rider', $pinamalayan, 'Pinamalayan Rider'), 30); // no office: Bansud reviews it
+        $this->assertSame(2, $count());
+
+        // Gloria approves its own: now Bansud has to pay it.
+        $this->actingAs($this->gloriaOffice, 'sanctum')->postJson("/api/municipal/payouts/{$gloriaPending}/approve", ['password' => 'Gloria-pass1'])->assertOk();
+        $this->assertSame(3, $count());
+
+        // Paid: nothing more to do.
+        $this->actingAs($this->bansudAdmin, 'sanctum')
+            ->post("/api/admin/payouts/{$gloriaPending}/mark-paid", $this->evidence($gloriaPending), ['Accept' => 'application/json'])->assertOk();
+        $this->assertSame(2, $count());
+
+        // Rejected: nothing more to do.
+        $this->actingAs($this->bansudAdmin, 'sanctum')->postJson("/api/admin/payouts/{$bansudPending}/reject", ['reason' => 'Wrong GCash name'])->assertOk();
+        $this->assertSame(1, $count());
+
+        // Compensation requested on its own, still open, is Bansud's too; a closed one is not.
+        \App\Models\RiderCompensationPayout::create(['payout_number' => 'CMP-T-1', 'rider_id' => $this->gloriaRider->id, 'amount' => 25, 'status' => 'pending', 'requested_at' => now()]);
+        \App\Models\RiderCompensationPayout::create(['payout_number' => 'CMP-T-2', 'rider_id' => $this->gloriaRider->id, 'amount' => 25, 'status' => 'paid', 'requested_at' => now()]);
+        $this->assertSame(2, $count());
+
+        // A town office gets no Bansud count, and its own badge is unchanged.
+        $this->cashoutFor($this->user('rider', $this->gloria, 'Gloria Rider Two'), 40);
+        $town = $this->actingAs($this->gloriaOffice, 'sanctum')->getJson('/api/municipal/payouts/summary')->assertOk()->json('data');
+        $this->assertNull($town['bansud_action_count']);
+        $this->assertSame(1, $town['pending_count']);
+        $this->assertSame(2, $count(), 'Gloria\'s new request is Gloria\'s to review');
+    }
+
     public function test_municipal_offices_cannot_use_bansud_cashout_routes_and_others_cannot_use_theirs(): void
     {
         $id = $this->cashoutFor($this->gloriaRider);
@@ -174,5 +210,36 @@ class MunicipalCashoutTest extends TestCase
         $this->actingAs($this->gloriaRider, 'sanctum')->getJson('/api/municipal/payouts')->assertForbidden();
         $this->actingAs($this->bansudAdmin, 'sanctum')->getJson('/api/municipal/payouts')->assertForbidden();
         $this->assertSame('pending', RiderPayout::find($id)->status);
+    }
+    /**
+     * The payment screens send the transfer time with its zone (browser UTC
+     * "…Z", or the Philippine "+08:00"). It is accepted and stored as that
+     * instant; a time still in the future is refused. Before this fix the
+     * screen sent Philippine wall time without a zone, which the UTC server
+     * read as 8 hours ahead and refused.
+     */
+    public function test_a_payment_time_sent_with_its_zone_is_stored_as_that_instant(): void
+    {
+        $this->travelTo(now()->startOfMinute()->setSecond(30));
+        $pay = function (int $id, string $paidAt) {
+            // Each transfer has its own GCash reference (a reused one is refused).
+            return $this->actingAs($this->bansudAdmin, 'sanctum')
+                ->post("/api/admin/payouts/{$id}/mark-paid", ['paid_at' => $paidAt, 'reference' => '50123456789'.str_pad((string) $id, 2, '0', STR_PAD_LEFT)] + $this->evidence($id), ['Accept' => 'application/json']);
+        };
+        $approve = fn (int $id) => $this->actingAs($this->bansudAdmin, 'sanctum')
+            ->postJson("/api/admin/payouts/{$id}/approve", ['password' => 'Bansud-pass1'])->assertOk();
+
+        // Philippine wall time with its offset, two minutes ago.
+        $first = $this->cashoutFor($this->bansudRider);
+        $approve($first);
+        $pay($first, now('Asia/Manila')->subMinutes(2)->format('Y-m-d\TH:i:sP'))->assertOk()->assertJsonPath('data.status', 'paid');
+        $this->assertSame(now()->subMinutes(2)->utc()->format('Y-m-d H:i:s'), RiderPayout::find($first)->paid_at->utc()->format('Y-m-d H:i:s'));
+
+        // What the browser sends: Date#toISOString(), UTC with "Z". A future time is still refused.
+        $second = $this->cashoutFor($this->gloriaRider);
+        $approve($second);
+        $pay($second, now()->addHour()->utc()->format('Y-m-d\TH:i:s.v\Z'))->assertStatus(422)->assertJsonValidationErrors('paid_at');
+        $pay($second, now()->subMinute()->utc()->format('Y-m-d\TH:i:s.v\Z'))->assertOk();
+        $this->assertSame(now()->subMinute()->utc()->format('Y-m-d H:i:s'), RiderPayout::find($second)->paid_at->utc()->format('Y-m-d H:i:s'));
     }
 }

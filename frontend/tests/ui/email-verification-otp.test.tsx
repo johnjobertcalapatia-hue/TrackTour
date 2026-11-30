@@ -14,8 +14,8 @@ vi.mock('@/features/auth/services/auth-store', () => ({
   useAuthStore: () => ({
     user: {
       id: 8,
-      email: 'tourist@example.com',
-      role: 'tourist',
+      email: 'owner@example.com',
+      role: 'business_owner',
       email_verified_at: null,
     },
     fetchUser: mocks.fetchUser,
@@ -34,7 +34,7 @@ function renderPage() {
       <LocationProbe />
       <Routes>
         <Route path="/verify-email" element={<VerifyEmailPage />} />
-        <Route path="/tourist/dashboard" element={<div>Tourist dashboard</div>} />
+        <Route path="*" element={<div>Other route</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -53,7 +53,7 @@ describe('email verification OTP page', () => {
     await waitFor(() => {
       expect(mocks.post).toHaveBeenCalledWith('/email/verification-notification')
     })
-    expect(await screen.findByText('tourist@example.com')).toBeInTheDocument()
+    expect(await screen.findByText('owner@example.com')).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Six-digit email verification code'), {
       target: { value: '123456' },
@@ -63,8 +63,43 @@ describe('email verification OTP page', () => {
     await waitFor(() => {
       expect(mocks.post).toHaveBeenCalledWith('/email/verification-otp', { otp_code: '123456' })
       expect(mocks.fetchUser).toHaveBeenCalled()
-      expect(screen.getByTestId('current-path')).toHaveTextContent('/tourist/dashboard')
+      expect(screen.getByTestId('current-path')).not.toHaveTextContent('/verify-email')
     })
+  })
+
+  it('uses the tokenless verification-link flow for tourist accounts', async () => {
+    render(
+      <MemoryRouter initialEntries={['/verify-email?mode=link&sent=1']}>
+        <Routes>
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('A verification link was sent. Check your Gmail inbox and spam folder.')).toBeInTheDocument()
+    expect(mocks.post).not.toHaveBeenCalledWith('/email/verification-notification')
+
+    fireEvent.change(screen.getByLabelText('Gmail address'), { target: { value: 'tourist@gmail.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Resend verification link' }))
+
+    await waitFor(() => {
+      expect(mocks.post).toHaveBeenCalledWith('/email/verification-link', { email: 'tourist@gmail.com' })
+    })
+    expect(await screen.findByText(/If an unverified tourist account exists/)).toBeInTheDocument()
+  })
+
+  it('shows successful link verification without requiring a session token', () => {
+    render(
+      <MemoryRouter initialEntries={['/verify-email?mode=link&verified=1']}>
+        <Routes>
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('heading', { name: 'Email verified' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/login')
+    expect(mocks.post).not.toHaveBeenCalled()
   })
 
   it('shows API validation failures without leaving the verification page', async () => {

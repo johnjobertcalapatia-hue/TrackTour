@@ -28,9 +28,11 @@ class HistoryController extends Controller
 
         if ($tab === 'bookings') {
             $bookings = Booking::where('customer_email', $user->email)
-                ->with('business')
+                ->with('business.category')
                 ->orderBy('created_at', 'desc')
-                ->paginate(10);
+                ->paginate(10)
+                // Hotel stays share booking_type 'resort' (Hotels Phase 1): label them 'hotel'.
+                ->through(fn (Booking $b) => $b->setAttribute('type_label', $b->reportType()));
 
             return $this->successResponse(compact('bookings'));
         }

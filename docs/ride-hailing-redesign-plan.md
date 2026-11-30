@@ -31,9 +31,11 @@ phases 1–5 + driver overview 1–4).
   checkout-time, AGENTS.md §5.4). Must reach rider earnings; GCash tips need a
   PayMongo payment distinct from the paid fare (the paid-once guard on the
   order must not swallow it).
-- **Chat:** per-trip messages between tourist and assigned rider (table +
-  endpoints, realtime via the existing socket bridge, HTTP polling fallback),
-  only while the trip is active.
+- **Chat:** text-only conversation per accepted rider assignment, created
+  atomically with assignment. Chat remains writable until completion or
+  cancellation; the tourist can read prior assignment history, while a
+  superseded rider cannot access it. Realtime delivery and HTTP polling fallback
+  use the existing socket bridge/API architecture.
 
 ## Status
 
@@ -50,5 +52,7 @@ phases 1–5 + driver overview 1–4).
       the route API returns no polyline. Tests: `tourist-ride-phases` (7).
 - [x] SOS (backend + UI + admin list) — 2026-11-18, see PROGRESS "SOS alerts"
 - [ ] Tip after ride (backend + payment + UI)
-- [ ] Chat (backend + realtime + UI)
+- [x] Chat backend (assignment-scoped persistence, tourist/rider HTTP APIs,
+      read receipts, and atomic assignment integration) — 2026-11-28
+- [ ] Chat realtime + tourist/rider UI; voice calling remains deferred
 - [ ] Driver flow 1–4

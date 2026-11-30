@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 /**
@@ -15,11 +14,6 @@ use Tests\TestCase;
 class RiderIdentityUniquenessTest extends TestCase
 {
     use RefreshDatabase;
-
-    private function seedOtp(string $mobile): void
-    {
-        Cache::put('otp:'.$mobile, '123456', now()->addMinutes(5));
-    }
 
     private function riderPayload(array $overrides = []): array
     {
@@ -33,8 +27,10 @@ class RiderIdentityUniquenessTest extends TestCase
             'role' => 'rider',
             'municipality_id' => \App\Models\Municipality::firstOrCreate(['name' => 'Bansud'], ['district' => '2nd District', 'province' => 'Oriental Mindoro'])->id,
             'barangay_id' => \App\Models\Barangay::firstOrCreate(['municipality_id' => \App\Models\Municipality::where('name', 'Bansud')->value('id'), 'name' => 'Poblacion'])->id,
+            'house_no_street' => 'Purok 3, Rizal Street',
             'mobile_number' => '09171234567',
-            'otp_code' => '123456',
+            'otp_code' => $this->registrationCode('rider@example.com'),
+            'mobile_otp_code' => $this->mobileCode('09171234567'),
             'referral_code' => null,
             'confirm_age' => true,
             'agree_terms' => true,
@@ -58,7 +54,6 @@ class RiderIdentityUniquenessTest extends TestCase
     public function test_duplicate_name_and_date_of_birth_is_rejected(): void
     {
         $this->existingRider('Pedro', 'Rider', '2000-01-15');
-        $this->seedOtp('09171234567');
 
         $this->postJson('/api/register', $this->riderPayload())
             ->assertStatus(422)
@@ -70,7 +65,6 @@ class RiderIdentityUniquenessTest extends TestCase
     public function test_duplicate_check_is_case_insensitive(): void
     {
         $this->existingRider('Pedro', 'Rider', '2000-01-15');
-        $this->seedOtp('09171234567');
 
         $this->postJson('/api/register', $this->riderPayload([
             'first_name' => 'PEDRO',
@@ -83,7 +77,6 @@ class RiderIdentityUniquenessTest extends TestCase
     public function test_same_name_with_a_different_date_of_birth_is_allowed(): void
     {
         $this->existingRider('Pedro', 'Rider', '2000-01-15');
-        $this->seedOtp('09171234567');
 
         $this->postJson('/api/register', $this->riderPayload([
             'date_of_birth' => '1999-05-05',
@@ -101,7 +94,6 @@ class RiderIdentityUniquenessTest extends TestCase
             'date_of_birth' => '2000-01-15',
             'mobile_number' => '09991111111',
         ]);
-        $this->seedOtp('09171234567');
 
         $this->postJson('/api/register', $this->riderPayload())->assertStatus(201);
 
@@ -110,7 +102,6 @@ class RiderIdentityUniquenessTest extends TestCase
 
     public function test_underage_rider_is_rejected(): void
     {
-        $this->seedOtp('09171234567');
 
         $this->postJson('/api/register', $this->riderPayload([
             'date_of_birth' => now()->subYears(17)->format('Y-m-d'),
@@ -123,7 +114,6 @@ class RiderIdentityUniquenessTest extends TestCase
 
     public function test_date_of_birth_is_required(): void
     {
-        $this->seedOtp('09171234567');
 
         $this->postJson('/api/register', $this->riderPayload([
             'date_of_birth' => '',

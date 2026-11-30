@@ -19,6 +19,16 @@ class AuthenticatedSessionController extends Controller
 
         $user = User::where('email', $request->string('email'))->first();
 
+        if ($user->requiresEmailVerification()) {
+            Auth::logout();
+
+            return back()
+                ->withInput($request->only('email'))
+                ->withErrors([
+                    'email' => 'Please verify your email address before logging in.',
+                ]);
+        }
+
         Auth::login($user, $request->boolean('remember'));
 
         $request->session()->regenerate();

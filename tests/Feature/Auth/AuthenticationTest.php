@@ -19,7 +19,38 @@ class AuthenticationTest extends TestCase
 
     public function test_users_can_authenticate_using_the_login_screen(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['email_verified_at' => now()]);
+
+        $response = $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password',
+        ]);
+
+        $this->assertAuthenticated();
+        $response->assertRedirect(route('home', absolute: false));
+    }
+
+    public function test_unverified_tourists_cannot_authenticate_using_the_login_screen(): void
+    {
+        $user = User::factory()->create([
+            'role' => User::ROLE_TOURIST,
+            'email_verified_at' => null,
+        ]);
+
+        $this->post('/login', [
+            'email' => $user->email,
+            'password' => 'password',
+        ]);
+
+        $this->assertGuest();
+    }
+
+    public function test_unverified_business_owners_keep_existing_web_login_behavior(): void
+    {
+        $user = User::factory()->create([
+            'role' => User::ROLE_BUSINESS_OWNER,
+            'email_verified_at' => null,
+        ]);
 
         $response = $this->post('/login', [
             'email' => $user->email,

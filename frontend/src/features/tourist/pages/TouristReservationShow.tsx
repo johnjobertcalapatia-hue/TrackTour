@@ -12,15 +12,16 @@ import { browser } from '@/shared/services/browser'
 
 const CARD = 'rounded-[20px] border border-[#E5E9E7] bg-white p-5'
 
-const NEXT_STEP: Record<string, string> = {
-  pending: 'The resort will confirm your reservation. We’ll notify you.',
-  confirmed: 'You’re all set. Pay at the resort when you arrive.',
-  rejected: 'The resort could not accept this reservation.',
+// "resort" or "hotel" (Hotels Phase 1): the words follow the business.
+const nextStep = (noun: string): Record<string, string> => ({
+  pending: `The ${noun} will confirm your reservation. We’ll notify you.`,
+  confirmed: `You’re all set. Pay at the ${noun} when you arrive.`,
+  rejected: `The ${noun} could not accept this reservation.`,
   cancelled: 'This reservation was cancelled.',
   completed: 'Thanks for staying! You can now rate your visit.',
-  no_show: 'The resort marked this reservation as a no-show.',
+  no_show: `The ${noun} marked this reservation as a no-show.`,
   expired: 'This reservation was not paid in time, so it was released. You can reserve again.',
-}
+})
 
 const minutesLeft = (iso: string | null | undefined) => (iso ? Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 60000)) : 0)
 
@@ -57,7 +58,9 @@ export default function TouristReservationShow() {
   if (isLoading) return <DashboardSkeleton />
   if (!r) return <div className="py-20 text-center text-[#56615B]">{apiErrorMessage(error, 'Reservation not found.')}</div>
 
-  const resortName = r.business?.business_name ?? r.business?.name ?? 'Resort'
+  const hotel = r.business_kind === 'hotel'
+  const noun = hotel ? 'hotel' : 'resort'
+  const resortName = r.business?.business_name ?? r.business?.name ?? (hotel ? 'Hotel' : 'Resort')
 
   return (
     <main className="mx-auto max-w-3xl space-y-5 px-4 pb-24 sm:px-6">
@@ -78,14 +81,14 @@ export default function TouristReservationShow() {
         {r.awaiting_payment ? (
           <div className="mt-3 rounded-xl bg-[#FFF6DB] px-3 py-3 text-sm text-[#7A5A00]" data-testid="awaiting-payment">
             <p className="font-semibold">Pay {peso(r.total_amount)} with GCash within {minutesLeft(r.payment_due_at)} minute{minutesLeft(r.payment_due_at) === 1 ? '' : 's'}.</p>
-            <p className="mt-0.5">Your cottages and rooms are held until then; the resort sees your reservation once it is paid.</p>
+            <p className="mt-0.5">{hotel ? 'Your rooms are held until then; the hotel sees your reservation once it is paid.' : 'Your cottages and rooms are held until then; the resort sees your reservation once it is paid.'}</p>
             <button type="button" onClick={() => pay.mutate()} disabled={pay.isPending} className="mt-2 rounded-xl bg-[#087F3F] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066C35] disabled:opacity-60">
               {pay.isPending ? 'Opening GCash…' : 'Pay with GCash'}
             </button>
             {pay.isError && <p role="alert" className="mt-2 text-[#B91C1C]">{apiErrorMessage(pay.error, 'Could not open GCash. Please try again.')}</p>}
           </div>
         ) : (
-          <p className="mt-3 rounded-xl bg-[#F6F8F4] px-3 py-2 text-sm text-[#3B4540]">{NEXT_STEP[r.status] ?? ''}</p>
+          <p className="mt-3 rounded-xl bg-[#F6F8F4] px-3 py-2 text-sm text-[#3B4540]">{nextStep(noun)[r.status] ?? ''}</p>
         )}
         {r.cancellation_reason && ['rejected', 'cancelled'].includes(r.status) && <p className="mt-2 text-sm text-[#B91C1C]">Reason: {r.cancellation_reason}</p>}
 
@@ -108,7 +111,7 @@ export default function TouristReservationShow() {
             {r.cancel_refund
               ? (r.cancel_refund.percent === 100
                 ? `You get the full ${peso(r.cancel_refund.amount)} back to your GCash.`
-                : `You get ${peso(r.cancel_refund.amount)} back (${r.cancel_refund.percent}%); the resort keeps the rest under its cancellation policy.`)
+                : `You get ${peso(r.cancel_refund.amount)} back (${r.cancel_refund.percent}%); the ${noun} keeps the rest under its cancellation policy.`)
               : 'Nothing was paid online, so cancelling costs nothing.'}
           </p>
           <label htmlFor="cancel-reason" className="mb-1.5 mt-4 block text-sm font-medium text-[#3B4540]">Reason <span className="font-normal text-[#8A948E]">(optional)</span></label>

@@ -6,6 +6,7 @@ import { get } from '@/shared/services/api'
 import { formatCurrency, formatDateTime } from '@/shared/utils'
 import { CashoutStatusChip, type CashoutStatus } from './AdminCashoutInvestigation'
 import type { CompensationPayout } from '@/features/compensation/types'
+import { useOfficePortal } from '@/features/admin/office-portal'
 
 export type { CashoutDetail } from './AdminCashoutInvestigation'
 
@@ -14,7 +15,7 @@ interface ListRow {
   payout_number: string
   status: CashoutStatus
   amount: number
-  rider: { id: number; name: string | null }
+  rider: { id: number; name: string | null; municipality?: string | null }
   destination_gcash_number: string | null
   items_count: number
   requested_at: string
@@ -48,16 +49,19 @@ const TABS: { key: string; label: string; empty: string }[] = [
  */
 export default function AdminRiderCashouts() {
   const navigate = useNavigate()
+  // Plan Stage 4 (D2): a municipal office reviews and approves its own riders'
+  // cashouts; the Bansud Tourism Office sends every GCash payment.
+  const portal = useOfficePortal()
   const [tab, setTab] = useState('pending')
 
   const summary = useQuery({
-    queryKey: ['admin-cashouts-summary'],
-    queryFn: () => get<Summary>('/admin/payouts/summary'),
+    queryKey: ['admin-cashouts-summary', portal.api],
+    queryFn: () => get<Summary>(`${portal.api}/payouts/summary`),
     refetchInterval: 60_000,
   })
   const list = useQuery({
-    queryKey: ['admin-cashouts', tab],
-    queryFn: () => get<{ data: ListRow[] }>('/admin/payouts', { params: tab ? { status: tab } : {} }),
+    queryKey: ['admin-cashouts', portal.api, tab],
+    queryFn: () => get<{ data: ListRow[] }>(`${portal.api}/payouts`, { params: tab ? { status: tab } : {} }),
   })
   const rows = list.data?.data ?? []
   const s = summary.data
@@ -76,14 +80,20 @@ export default function AdminRiderCashouts() {
         <p className="mt-1 text-sm text-[#6B7280]">
           No verified transaction, no earnings. No verified earnings, no cashout. No Tourism Office approval, no payout.
         </p>
+        {!portal.district && (
+          <p className="mt-1 text-sm text-[#6B7280]">
+            You review and approve your riders&apos; cashouts. The Bansud Tourism Office sends the GCash payment.
+          </p>
+        )}
       </div>
 
-      <CompensationOnlyQueue />
+      {/* Compensation requested on its own stays with Bansud. */}
+      {portal.district && <CompensationOnlyQueue />}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Cashout summary" role="group">
         <Tile label="Pending requests" value={s ? String(s.pending_count) : '—'} hint={s ? `${s.under_review_count} under review` : ''} icon={<Clock className="h-5 w-5" />} accent="gold" testId="tile-pending" />
         <Tile label="Awaiting review" value={s ? formatCurrency(s.awaiting_review_amount) : '—'} hint="Pending + under review" icon={<Hourglass className="h-5 w-5" />} accent="gold" testId="tile-awaiting" />
-        <Tile label="Approved, not yet paid" value={s ? String(s.approved_unpaid_count) : '—'} hint={s ? `${formatCurrency(s.approved_unpaid_amount)} to send` : ''} icon={<HandCoins className="h-5 w-5" />} accent="blue" testId="tile-approved" />
+        <Tile label="Approved, not yet paid" value={s ? String(s.approved_unpaid_count) : '—'} hint={s ? `${formatCurrency(s.approved_unpaid_amount)} ${portal.district ? 'to send' : 'for Bansud to send'}` : ''} icon={<HandCoins className="h-5 w-5" />} accent="blue" testId="tile-approved" />
         <Tile label="Paid today" value={s ? formatCurrency(s.paid_today_amount) : '—'} hint={s ? `${s.paid_today_count} ${s.paid_today_count === 1 ? 'transfer' : 'transfers'}` : ''} icon={<BadgeCheck className="h-5 w-5" />} accent="green" testId="tile-paid-today" />
       </div>
 
@@ -122,15 +132,19 @@ export default function AdminRiderCashouts() {
                 key={r.id}
                 data-testid="cashout-row"
                 tabIndex={0}
-                onClick={() => navigate(`/admin/cashouts/${r.id}`)}
-                onKeyDown={(e) => { if (e.key === 'Enter') navigate(`/admin/cashouts/${r.id}`) }}
+                onClick={() => navigate(`${portal.route}/cashouts/${r.id}`)}
+                onKeyDown={(e) => { if (e.key === 'Enter') navigate(`${portal.route}/cashouts/${r.id}`) }}
                 className="cursor-pointer hover:bg-[#FFFBEB] focus:bg-[#FFFBEB] focus:outline-none"
               >
                 <td className="px-4 py-2.5">
                   <p className="font-semibold text-[#17201B]">{r.payout_number}</p>
                   <p className="text-[11px] text-[#9CA3AF]">{formatDateTime(r.requested_at)}</p>
                 </td>
-                <td className="px-4 py-2.5 text-[#17201B]">{r.rider.name ?? `Rider #${r.rider.id}`}</td>
+                <td className="px-4 py-2.5 text-[#17201B]">
+                  {r.rider.name ?? `Rider #${r.rider.id}`}
+                  {/* Bansud sees which town's rider (that town's office approves). */}
+                  {portal.district && r.rider.municipality && <span className="block text-[11px] text-[#6B7280]">{r.rider.municipality}</span>}
+                </td>
                 <td className="px-4 py-2.5 text-[#4B5563]">{r.destination_gcash_number ?? '—'}</td>
                 <td className="px-4 py-2.5 text-[#4B5563]">{r.items_count}</td>
                 <td className="px-4 py-2.5"><CashoutStatusChip status={r.status} /></td>

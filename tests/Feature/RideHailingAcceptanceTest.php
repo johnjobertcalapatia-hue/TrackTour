@@ -334,6 +334,11 @@ class RideHailingAcceptanceTest extends TestCase
         $this->assertSame($transportRider->id, $delivery->fresh()->rider_id);
         $this->assertSame('assigned', $delivery->fresh()->status->value);
         $this->assertSame('busy', $transportRider->riderDetail->fresh()->rider_status);
+        $this->assertDatabaseHas('ride_conversations', [
+            'delivery_id' => $delivery->id,
+            'rider_id' => $transportRider->id,
+            'assignment_generation' => 1,
+        ]);
     }
 
     public function test_an_accepted_ride_keeps_the_drivers_town_commission_rates(): void

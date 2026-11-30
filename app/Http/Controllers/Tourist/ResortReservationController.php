@@ -78,6 +78,8 @@ class ResortReservationController extends Controller
     {
         return BookingResource::make($booking)->resolve() + [
             'can_cancel' => $this->reservations->touristCanCancel($booking),
+            // Hotels Phase 1: 'hotel' or 'resort', so the page says "the hotel" or "the resort".
+            'business_kind' => $booking->business ? \App\Services\ResortClassificationService::engineKind($booking->business->loadMissing('category')) : null,
             // Stage 8: GCash hold, what cancelling now would give back, and refunds.
             'payment_due_at' => $booking->payment_due_at,
             'awaiting_payment' => $this->reservations->awaitingPayment($booking) && $booking->status === Booking::STATUS_PENDING,

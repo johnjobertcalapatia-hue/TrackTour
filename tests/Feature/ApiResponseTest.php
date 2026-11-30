@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class ApiResponseTest extends TestCase
@@ -101,15 +102,19 @@ class ApiResponseTest extends TestCase
 
     public function test_created_response(): void
     {
+        Mail::fake();
+
         $response = $this->postJson('/api/register', [
             'first_name' => 'New',
             'last_name' => 'Tourist',
-            'email' => 'newtourist@example.com',
+            'email' => 'newtourist@gmail.com',
             'password' => 'Password123!',
             'password_confirmation' => 'Password123!',
             'date_of_birth' => '2000-01-15',
             'mobile_number' => '09171234567',
             'role' => 'tourist',
+            'otp_code' => $this->registrationCode('newtourist@gmail.com'),
+            'mobile_otp_code' => $this->mobileCode('09171234567'),
         ]);
 
         $response->assertStatus(201)

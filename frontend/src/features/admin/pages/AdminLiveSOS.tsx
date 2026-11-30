@@ -14,7 +14,7 @@ export interface AdminSos {
   status: 'pending' | 'acknowledged' | 'responding' | 'resolved'
   active: boolean
   /** Municipal Office plan Stage 3: the municipal office that handles it (null: Bansud only). */
-  municipality: { id: number; name: string } | null
+  municipality: { id: number; name: string; /** False: no active approved office account, so Bansud handles it. */ has_office?: boolean } | null
   /** True once the Bansud Tourism Office has acted on it. */
   bansud_involved: boolean
   raised_by_role: 'tourist' | 'rider'
@@ -148,7 +148,11 @@ function SosCard({ alert: a }: { alert: AdminSos }) {
         {/* Bansud sees which office handles each alert; a municipal office sees when Bansud stepped in. */}
         {portal.district ? (
           <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700 ring-1 ring-sky-100">
-            {a.municipality ? `${a.municipality.name} office` : 'No town · Bansud'}
+            {!a.municipality
+              ? 'No town · Bansud'
+              : a.municipality.has_office === false
+                ? `${a.municipality.name} · no office · Bansud handles`
+                : `${a.municipality.name} office`}
           </span>
         ) : a.bansud_involved ? (
           <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-xs font-medium text-sky-700 ring-1 ring-sky-100">Bansud Tourism Office is helping</span>

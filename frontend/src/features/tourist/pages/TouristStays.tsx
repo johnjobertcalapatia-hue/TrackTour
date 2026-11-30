@@ -27,6 +27,8 @@ interface StayItem {
   facilities?: { slug: string | null; name: string }[]
   /** Only when real inventory / published prices exist (later stages). */
   cottage_count?: number | null
+  /** Hotels Phase 1: rooms across the hotel's published room types. */
+  room_count?: number | null
   starting_price?: number | null
   starting_price_basis?: 'per_person' | 'per_unit' | 'per_hour' | 'per_night' | 'per_booking' | null
 }
@@ -264,7 +266,7 @@ export default function TouristStays() {
                   key={t}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setType(t)}
+                  onClick={() => { setType(t); if (t.toLowerCase() === 'hotel') setResortTypes([]) }}
                   className={cn(
                     'shrink-0 whitespace-nowrap h-9 px-4 rounded-full text-sm font-semibold border transition-colors',
                     active ? 'bg-[#087F3F] border-[#087F3F] text-white' : 'bg-white border-[#E5E9E7] text-[#3B4540] hover:border-[#087F3F] hover:text-[#087F3F]',
@@ -277,8 +279,9 @@ export default function TouristStays() {
           </nav>
         )}
 
-        {/* Resort type (multi-select; full catalogue, disabled when nothing is listed) */}
-        {opts && opts.resort_types.length > 0 && (
+        {/* Resort type (multi-select; full catalogue, disabled when nothing is listed).
+            Hotels Phase 1: not shown while browsing hotels (resort types are for resorts). */}
+        {opts && opts.resort_types.length > 0 && type.toLowerCase() !== 'hotel' && (
           <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Resort type">
             <span className="text-xs font-semibold uppercase tracking-wide text-[#56615B] mr-1">Resort type</span>
             {opts.resort_types.map((t) => {
@@ -547,6 +550,9 @@ function StayCard({ stay }: { stay: StayItem }) {
           </p>
         )}
         {/* Real numbers only: shown once inventory / published offering prices exist. */}
+        {(stay.room_count ?? 0) > 0 && (
+          <p className="mt-1 text-xs font-semibold text-[#3B4540]">{stay.room_count} {stay.room_count === 1 ? 'room' : 'rooms'}</p>
+        )}
         {(stay.cottage_count ?? 0) > 0 && (
           <p className="mt-1 text-xs font-semibold text-[#3B4540]">{stay.cottage_count} {stay.cottage_count === 1 ? 'cottage' : 'cottages'}</p>
         )}

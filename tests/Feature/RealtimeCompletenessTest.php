@@ -81,6 +81,7 @@ class RealtimeCompletenessTest extends TestCase
             'name' => 'John Tourist', 'email' => 'tourist@example.com',
             'password' => Hash::make('Password123!'),
             'role' => 'tourist', 'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $category = BusinessCategory::create(['name' => 'Restaurant']);

@@ -1093,6 +1093,10 @@ class NearestRiderService
             'current_offer_id' => null,
         ]);
 
+        if ($lockedDelivery->order?->order_type === 'transport') {
+            app(RideChatService::class)->createForAssignment($lockedDelivery, $riderId);
+        }
+
         User::where('id', $riderId)->first()?->riderDetail()?->updateOrCreate(
             ['user_id' => $riderId],
             ['rider_status' => 'busy', 'rider_status_updated_at' => now()]

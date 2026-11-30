@@ -24,6 +24,7 @@ import {
 import LoginPage from '@/features/auth/pages/LoginPage'
 import RegisterPage from '@/features/auth/pages/RegisterPage'
 import RiderRegisterPage from '@/features/auth/pages/RiderRegisterPage'
+import RegisterVerifyPage from '@/features/auth/pages/RegisterVerifyPage'
 
 // Non-dashboard public pages
 import LandingPage from '@/pages/LandingPage'
@@ -149,6 +150,11 @@ const BusinessOwnerMenuEdit = lazy_(() => import('@/features/business-owner/page
 const BusinessOwnerResortProfile = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerResortProfile'))
 const BusinessOwnerResortOfferings = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerResortOfferings'))
 const BusinessOwnerResortOfferingForm = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerResortOfferingForm'))
+// Hotels Phase 1: room types (separate from the resort offering screens).
+const BusinessOwnerHotelRoomTypes = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerHotelRoomTypes'))
+const BusinessOwnerHotelRoomTypeForm = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerHotelRoomTypeForm'))
+// Hotels Phase 2: physical rooms and maintenance.
+const BusinessOwnerHotelRooms = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerHotelRooms'))
 const BusinessOwnerFoodCreate = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerFoodCreate'))
 const BusinessOwnerOrders = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerOrders'))
 const BusinessOwnerOrderShow = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerOrderShow'))
@@ -434,6 +440,8 @@ export default function App() {
           <Route path="/explore/municipality/:id" element={<LandingMunicipalityPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
+          {/* Step two of the tourist and business owner sign-ups: the emailed code. */}
+          <Route path="/register/verify" element={<RegisterVerifyPage />} />
           <Route path="/register/rider" element={<RiderRegisterPage />} />
           {/* Role selection removed: sign-up goes straight to tourist registration. */}
           <Route path="/role-selection" element={<Navigate to="/register?role=tourist" replace />} />
@@ -624,6 +632,10 @@ export default function App() {
             <Route path="resort/offerings" element={<BusinessOwnerResortOfferings />} />
             <Route path="resort/offerings/new" element={<BusinessOwnerResortOfferingForm />} />
             <Route path="resort/offerings/:offeringId/edit" element={<BusinessOwnerResortOfferingForm />} />
+            <Route path="hotel/room-types" element={<BusinessOwnerHotelRoomTypes />} />
+            <Route path="hotel/room-types/new" element={<BusinessOwnerHotelRoomTypeForm />} />
+            <Route path="hotel/room-types/:offeringId/edit" element={<BusinessOwnerHotelRoomTypeForm />} />
+            <Route path="hotel/rooms" element={<BusinessOwnerHotelRooms />} />
             <Route path="food/create" element={<BusinessOwnerFoodCreate />} />
             <Route path="orders" element={<BusinessOwnerOrders />} />
             <Route path="orders/:id" element={<BusinessOwnerOrderShow />} />
@@ -789,6 +801,12 @@ export default function App() {
             <Route path="live/deliveries" element={<AdminLiveDeliveries />} />
             <Route path="live/sos" element={<AdminLiveSOS />} />
             <Route path="rider-cash" element={<AdminRiderCash />} />
+            {/* Plan Stage 4: own riders' cashouts (review and approve; Bansud pays). */}
+            <Route path="cashouts" element={<AdminRiderCashouts />} />
+            <Route path="cashouts/:id" element={<AdminCashoutInvestigation />} />
+            {/* Plan Stage 5: own inbox; Bansud's notices and this town's local notices. */}
+            <Route path="notifications" element={<AdminNotifications />} />
+            <Route path="system-notices" element={<AdminSystemNotices />} />
             <Route path="riders/:id/cash-reconciliation" element={<AdminRiderCashReconciliation />} />
           </Route>
 

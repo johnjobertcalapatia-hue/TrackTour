@@ -49,6 +49,7 @@ class RiderPayoutService
         private readonly RiderEarningVerifier $verifier,
         private readonly RiderEarningLedger $ledger,
         private readonly CashoutValidator $validator,
+        private readonly OfficeAlertService $alerts,
     ) {}
 
     /** At least this many characters document a FLAGGED approval's investigation decision. */
@@ -156,6 +157,8 @@ class RiderPayoutService
                 }
 
                 $this->audit('payout.requested', $payout, sprintf('Rider requested cashout %s of ₱%s (%d earnings).', $payout->payout_number, number_format((float) $payout->amount, 2), $selected->count()), $rider);
+                // The rider's Tourism Office reviews it (sent after commit).
+                $this->alerts->cashoutRequested($payout);
 
                 return $payout->fresh()->load('earnings');
             });
@@ -216,6 +219,8 @@ class RiderPayoutService
                 'review_note' => $note,
             ]);
             $this->audit('payout.approved', $p, sprintf('Approved %s for ₱%s.', $p->payout_number, number_format((float) $p->amount, 2)), $admin);
+            // A municipal office's approval: Bansud sends the GCash payment.
+            $this->alerts->cashoutApproved($p, $admin);
         });
     }
 

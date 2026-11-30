@@ -32,16 +32,16 @@ interface DashboardData {
 interface ActiveDelivery {
   id: number
   status: string
+  order_type?: string | null
   order?: {
     id: number
-    order_code: string
-  }
-  restaurant?: {
-    name: string
-  }
-  customer?: {
-    name: string
-  }
+    order_number?: string | null
+    customer_name?: string | null
+    business?: {
+      name?: string | null
+      business_name?: string | null
+    } | null
+  } | null
 }
 
 export default function RiderDashboard() {
@@ -56,7 +56,7 @@ export default function RiderDashboard() {
   const { data: activeDeliveryData } = useQuery({
     queryKey: ['rider-deliveries-active'],
     queryFn: () => get<ActiveDelivery[]>('/rider/deliveries/active'),
-    enabled: riderOnline,
+    enabled: !!user?.id,
   })
 
   const { data: pendingDeliveryData } = useQuery({
@@ -76,6 +76,11 @@ export default function RiderDashboard() {
 
   const activeDelivery = (activeDeliveryData ?? [])[0] ?? null
   const pendingOffer = (pendingDeliveryData ?? [])[0] ?? null
+  const activeOrder = activeDelivery?.order
+  const activeBusiness = activeOrder?.business?.business_name ?? activeOrder?.business?.name
+  const activeRouteLabel = activeDelivery?.order_type === 'transport'
+    ? activeOrder?.customer_name ? `Passenger ${activeOrder.customer_name}` : null
+    : [activeBusiness, activeOrder?.customer_name].filter(Boolean).join(' → ')
 
   const riderInitials = (user?.name ?? 'R').split(' ').map((n: string) => n[0]).join('').toUpperCase().slice(0, 2)
   const riderId = `RT-${String(user?.id ?? 0).padStart(5, '0')}`
@@ -137,31 +142,32 @@ export default function RiderDashboard() {
             <ChevronRight className="w-4 h-4 text-[#9CA3AF]" />
           </div>
 
-          {!riderOnline ? (
+          {activeDelivery ? (
+            <div className="flex items-start gap-2.5">
+              <Zap className="w-4 h-4 text-[#087F5B] mt-0.5 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-[#087F5B]">
+                  {activeDelivery.order_type === 'transport' ? 'ACTIVE TRIP' : 'ACTIVE DELIVERY'}
+                </p>
+                {activeOrder?.order_number && (
+                  <p className="text-xs text-[#6B7F75] mt-0.5">
+                    {activeDelivery.order_type === 'transport' ? 'Ride' : 'Order'} {activeOrder.order_number}
+                  </p>
+                )}
+                {activeRouteLabel && (
+                  <div className="flex items-center gap-1.5 mt-1.5">
+                    <MapPin className="w-3 h-3 text-[#6B7F75] shrink-0" />
+                    <p className="text-xs text-[#6B7F75] truncate">{activeRouteLabel}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : !riderOnline ? (
             <div className="flex items-start gap-2.5">
               <Circle className="w-2.5 h-2.5 text-gray-400 mt-1 shrink-0" />
               <div>
                 <p className="text-sm font-semibold text-[#6B7F75]">OFFLINE</p>
                 <p className="text-xs text-[#9CA3AF] mt-0.5">Go online to receive delivery offers.</p>
-              </div>
-            </div>
-          ) : activeDelivery ? (
-            <div className="flex items-start gap-2.5">
-              <Zap className="w-4 h-4 text-[#087F5B] mt-0.5 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[#087F5B]">ACTIVE DELIVERY</p>
-                {activeDelivery.order?.order_code && (
-                  <p className="text-xs text-[#6B7F75] mt-0.5">Order {activeDelivery.order.order_code}</p>
-                )}
-                {activeDelivery.restaurant?.name && (
-                  <div className="flex items-center gap-1.5 mt-1.5">
-                    <MapPin className="w-3 h-3 text-[#6B7F75] shrink-0" />
-                    <p className="text-xs text-[#6B7F75] truncate">
-                      {activeDelivery.restaurant.name}
-                      {activeDelivery.customer?.name ? ` → ${activeDelivery.customer.name}` : ''}
-                    </p>
-                  </div>
-                )}
               </div>
             </div>
           ) : pendingOffer ? (

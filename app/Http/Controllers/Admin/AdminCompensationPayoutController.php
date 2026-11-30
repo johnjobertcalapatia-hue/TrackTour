@@ -10,6 +10,7 @@ use App\Services\PayoutStatementService;
 use App\Services\RiderStatementService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -76,7 +77,12 @@ class AdminCompensationPayoutController extends Controller
 
         return $this->act(fn () => $this->statements->markPaidCompensationOnly($payout, $request->user(), [
             'reference' => $data['reference'], 'amount' => $data['amount'], 'recipient_number' => $data['recipient_number'],
-            'recipient_name' => $data['recipient_name'], 'paid_at' => $data['paid_at'], 'proof' => $request->file('proof'),
+            'recipient_name' => $data['recipient_name'],
+            // The GCash transfer time as sent: a time with an offset (the office's
+            // screens send one) is converted to the app's timezone; a plain time is
+            // read in the app's timezone, as before.
+            'paid_at' => Carbon::parse($data['paid_at'])->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s'),
+            'proof' => $request->file('proof'),
         ]), 'Payment confirmed.');
     }
 

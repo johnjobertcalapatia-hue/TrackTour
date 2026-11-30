@@ -1,6 +1,6 @@
 import { formatDateTime } from '@/shared/utils'
 import {
-  ACTOR_LABEL, PAYMENT_OPTION_LABEL, RESERVATION_STATUS, itemDetail, peso, type Reservation,
+  ACTOR_LABEL, HOTEL_ACTOR_LABEL, PAYMENT_OPTION_LABEL, RESERVATION_STATUS, itemDetail, peso, type Reservation,
 } from './reservation-types'
 
 const CARD = 'rounded-[20px] border border-[#E2E8E3] bg-white p-5 shadow-[0_6px_18px_rgba(22,101,52,0.06)]'
@@ -24,7 +24,7 @@ export function ReservationSummary({ reservation: r, audience }: { reservation: 
             <li key={item.id} className="flex items-start justify-between gap-3 py-2.5">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-[#17201B]">{item.name}</p>
-                <p className="text-xs text-[#5E6B63]">{itemDetail(item)}</p>
+                <p className="text-xs text-[#5E6B63]">{itemDetail(item, r.business_kind === 'hotel')}</p>
               </div>
               <span className="shrink-0 text-sm font-semibold tabular-nums text-[#17201B]">{peso(item.subtotal)}</span>
             </li>
@@ -35,7 +35,7 @@ export function ReservationSummary({ reservation: r, audience }: { reservation: 
           <span className="text-lg font-bold tabular-nums text-[#126B32]" data-testid="reservation-total">{peso(r.total_amount)}</span>
         </div>
         <p className="mt-1 text-xs text-[#5E6B63]" data-testid="reservation-payment">
-          {PAYMENT_OPTION_LABEL[r.payment_option ?? ''] ?? 'Payment'}
+          {r.business_kind === 'hotel' && r.payment_option === 'pay_at_resort' ? 'Pay at the hotel' : PAYMENT_OPTION_LABEL[r.payment_option ?? ''] ?? 'Payment'}
           {r.payment_option === 'pay_at_resort' && (audience === 'tourist' ? ' — pay when you arrive.' : ' — collect when the guest arrives.')}
           {r.payment_option === 'gcash' && (r.payment_status === 'paid' || r.payment_status === 'refunded'
             ? ` — ${peso(r.paid_amount)} paid online.`
@@ -66,7 +66,7 @@ export function ReservationSummary({ reservation: r, audience }: { reservation: 
               <li key={i} className="flex gap-3 text-sm">
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-[#16803C]" aria-hidden="true" />
                 <div>
-                  <p className="font-medium text-[#17201B]">{RESERVATION_STATUS[log.to_status]?.label ?? log.to_status}<span className="font-normal text-[#5E6B63]"> · {ACTOR_LABEL[log.actor_type] ?? log.actor_type}</span></p>
+                  <p className="font-medium text-[#17201B]">{RESERVATION_STATUS[log.to_status]?.label ?? log.to_status}<span className="font-normal text-[#5E6B63]"> · {(r.business_kind === 'hotel' ? HOTEL_ACTOR_LABEL[log.actor_type] : undefined) ?? ACTOR_LABEL[log.actor_type] ?? log.actor_type}</span></p>
                   {log.reason && <p className="text-xs text-[#3F4A43]">“{log.reason}”</p>}
                   <p className="text-xs text-[#8A948E]">{formatDateTime(log.created_at)}</p>
                 </div>

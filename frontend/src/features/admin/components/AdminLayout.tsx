@@ -14,6 +14,8 @@ import { useOfficeProfile } from '@/features/admin/hooks/use-office-profile'
 import { cn, toAssetUrl } from '@/shared/utils'
 import { POPPINS } from '@/features/municipal/theme'
 import AdminSosAlarm, { useSosSummary } from '@/features/admin/components/AdminSosAlarm'
+import { BANSUD_PORTAL } from '@/features/admin/office-portal'
+import { useOfficeUnreadCount } from '@/features/admin/hooks/use-office-unread'
 
 interface NavEntry {
   to: string
@@ -22,6 +24,8 @@ interface NavEntry {
   badge?: number
   /** Red badge (SOS) instead of gold. */
   alertBadge?: boolean
+  /** Screen-reader word after the number (default "waiting"). */
+  badgeLabel?: string
   /** Path prefixes that make this entry active (defaults to NavLink matching). */
   match?: string[]
 }
@@ -61,6 +65,13 @@ export default function AdminLayout() {
 
   const stats = dashboard?.stats
   const { data: sos } = useSosSummary()
+  // Cashouts waiting on Bansud (to pay, to review, compensation on its own): the server's count.
+  const { data: cashouts } = useQuery({
+    queryKey: ['admin-cashouts-summary', BANSUD_PORTAL.api],
+    queryFn: () => get<{ bansud_action_count: number | null }>(`${BANSUD_PORTAL.api}/payouts/summary`),
+    staleTime: 60_000,
+  })
+  const { data: unread } = useOfficeUnreadCount(BANSUD_PORTAL)
   // Tourism-focused navigation. Related screens live as tabs inside their
   // module (Users → Tourists, Businesses → Categories, Municipalities →
   // Accounts, Settings → Access Control / Document Verification / …).
@@ -82,7 +93,7 @@ export default function AdminLayout() {
         { to: '/admin/users', label: 'Users', icon: Users, badge: stats?.pending_verifications },
         { to: '/admin/riders', label: 'Riders', icon: Bike },
         { to: '/admin/rider-onboarding', label: 'Rider Onboarding', icon: ClipboardCheck },
-        { to: '/admin/cashouts', label: 'Cashouts', icon: HandCoins },
+        { to: '/admin/cashouts', label: 'Cashouts', icon: HandCoins, badge: cashouts?.bansud_action_count ?? undefined },
       ],
     },
     {
@@ -99,7 +110,7 @@ export default function AdminLayout() {
       items: [
         { to: '/admin/reports', label: 'Reports', icon: FileBarChart },
         { to: '/admin/audit-logs', label: 'Audit Logs', icon: ScrollText },
-        { to: '/admin/notifications', label: 'Notifications', icon: Bell },
+        { to: '/admin/notifications', label: 'Notifications', icon: Bell, badge: unread, badgeLabel: 'unread' },
       ],
     },
     {
@@ -175,7 +186,7 @@ export default function AdminLayout() {
                         <item.icon className={cn('w-[18px] h-[18px]', isActive ? 'text-[#FFD700]' : 'text-white/60 group-hover:text-white')} aria-hidden="true" />
                         <span className="flex-1">{item.label}</span>
                         {!!item.badge && (
-                          <span className={cn('min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center', item.alertBadge ? 'bg-red-600 text-white' : 'bg-[#FFD700] text-[#5C4A00]')} aria-label={item.alertBadge ? `${item.badge} active` : `${item.badge} waiting`}>
+                          <span className={cn('min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center', item.alertBadge ? 'bg-red-600 text-white' : 'bg-[#FFD700] text-[#5C4A00]')} aria-label={item.alertBadge ? `${item.badge} active` : `${item.badge} ${item.badgeLabel ?? 'waiting'}`}>
                             {item.badge}
                           </span>
                         )}

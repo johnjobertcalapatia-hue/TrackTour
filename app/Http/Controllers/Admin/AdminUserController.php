@@ -109,6 +109,10 @@ class AdminUserController extends Controller
 
     public function approve(Request $request, User $user): JsonResponse
     {
+        if ($user->role === User::ROLE_RIDER) {
+            // Registration policy: a rider's vehicle must be activatable (see AccountModerationService).
+            \App\Services\AccountModerationService::assertRiderVehicleActivatable($user);
+        }
         $user->update(['account_status' => User::ACCOUNT_STATUS_APPROVED]);
 
         $user->approvalRequests()->create([

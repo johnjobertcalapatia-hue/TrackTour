@@ -239,7 +239,23 @@ class OnboardingOfficeController extends Controller
                     'year' => $detail?->vehicle_year,
                     'license_number' => $detail?->license_number,
                     'license_expiry' => $detail?->license_expiry?->toDateString(),
+                    // Phase A: full details for the office to check against the documents.
+                    'make_unlisted' => (bool) $detail?->vehicle_make_unlisted,
+                    'plate_original' => $detail?->vehicle_plate_original,
+                    'mv_file_number' => $detail?->vehicle_mv_file_number,
+                    'temporary_id_type' => $detail?->vehicle_temporary_id_type,
+                    'engine_cc' => $detail?->vehicle_engine_cc,
+                    'color' => $detail?->vehicle_color,
+                    'fuel_type' => $detail?->vehicle_fuel_type,
+                    'chassis_number' => $detail?->vehicle_chassis_number,
+                    'registration_status' => $detail?->vehicle_registration_status,
+                    'registration_expiry' => $detail?->vehicle_registration_expiry?->toDateString(),
+                    'form_version' => $detail?->vehicle_form_version,
                 ],
+                // Things to look at before verifying; never an automatic decision.
+                'review_flags' => $this->onboarding->vehicleReviewFlags($detail),
+                // Why the rider cannot be activated yet (registration policy), or null.
+                'activation_blocker' => $this->onboarding->activationBlocker($detail),
                 'missing_documents' => $this->onboarding->missingDocuments($detail),
             ]),
             'appointment' => $this->onboarding->presentAppointment($this->onboarding->activeAppointment($rider)),
@@ -248,6 +264,18 @@ class OnboardingOfficeController extends Controller
             'quick_approve_enabled' => (bool) config('rider_onboarding.quick_approve'),
             'history' => $this->onboarding->history($rider),
         ]);
+    }
+
+    /** R6: allow this applicant to use a plate another active rider already uses (reason required). */
+    public function plateOverride(Request $request, User $rider): JsonResponse
+    {
+        $validated = $request->validate([
+            'plate_number' => ['required', 'string', 'max:30'],
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ], ['reason.required' => 'Say why this plate may be used by more than one rider.']);
+
+        return $this->act($request, $rider, fn () => $this->onboarding->allowDuplicatePlate($rider, $request->user(), $validated['plate_number'], $validated['reason']),
+            'The applicant may now submit this plate number.');
     }
 
     public function checkIn(Request $request, User $rider): JsonResponse

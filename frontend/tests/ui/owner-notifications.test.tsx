@@ -13,6 +13,8 @@ import BusinessOwnerConversation from '@/features/business-owner/pages/BusinessO
 import OrderMessageRestaurant from '@/features/tourist/components/OrderMessageRestaurant'
 import SystemNoticeBanner from '@/shared/components/SystemNoticeBanner'
 import AdminSystemNotices from '@/features/admin/pages/AdminSystemNotices'
+import AdminNotifications from '@/features/admin/pages/AdminNotifications'
+import { MUNICIPAL_PORTAL, OfficePortalProvider } from '@/features/admin/office-portal'
 import { useBusinessOwnerStore } from '@/features/business-owner/services/business-owner-store'
 
 const counts = { all: 4, orders: 1, messages: 2, reviews: 1, system: 0 }
@@ -166,5 +168,178 @@ describe('System maintenance notices', () => {
       title: 'Database upgrade', message: 'Ordering paused.', audience: 'business_owners', starts_at: '2026-11-28T22:00', ends_at: '2026-11-29T00:00',
     }))
     expect(await screen.findByText('Notice sent to 12 users.')).toBeInTheDocument()
+  })
+})
+
+describe('Municipal local notices (plan Stage 5)', () => {
+  const asTown = (ui: ReactNode) => <OfficePortalProvider value={MUNICIPAL_PORTAL}>{ui}</OfficePortalProvider>
+  const summary = (over: Record<string, unknown>) => ({
+    id: 1, title: 'x', message: 'm', audience: 'riders', audience_label: 'Riders', starts_at: '2026-12-01T00:00:00Z', ends_at: '2026-12-02T00:00:00Z',
+    status: 'scheduled', recipients_count: 4, cancelled_at: null, created_at: '2026-11-30T00:00:00Z', municipality: null, ...over,
+  })
+
+  it('a town banner says which office it is from, not "maintenance"', async () => {
+    api.get.mockResolvedValue([{ id: 8, title: 'Fiesta road closure', message: 'Plaza road closed.', starts_at: '2026-12-01T00:00:00Z', ends_at: '2026-12-02T00:00:00Z', status: 'scheduled', municipality: { id: 4, name: 'Gloria' } }])
+    renderAt('/', <Route path="/" element={<SystemNoticeBanner />} />)
+
+    expect(await screen.findByText(/Gloria Tourism Office: Fiesta road closure/)).toBeInTheDocument()
+    expect(screen.queryByText(/maintenance/i)).toBeNull()
+  })
+
+  it('a municipal office sends local notices on /municipal to its own partners only', async () => {
+    api.get.mockResolvedValue({ data: [] })
+    api.post.mockResolvedValue({ id: 9, recipients_count: 5 })
+    renderAt('/municipal/system-notices', <Route path="/municipal/system-notices" element={asTown(<AdminSystemNotices />)} />)
+
+    expect(await screen.findByRole('form', { name: 'New local notice' })).toBeInTheDocument()
+    expect(api.get).toHaveBeenCalledWith('/municipal/system-notices')
+    const options = within(screen.getByLabelText('Send to')).getAllByRole('option').map((o) => o.textContent)
+    expect(options).toEqual(['Business owners (and their staff)', 'Riders', 'Business owners, staff and riders'])
+
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Fiesta road closure' } })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Plaza road closed.' } })
+    fireEvent.change(screen.getByLabelText('Send to'), { target: { value: 'partners' } })
+    fireEvent.change(screen.getByLabelText('Starts (PH time)'), { target: { value: '2026-12-01T08:00' } })
+    fireEvent.change(screen.getByLabelText('Ends (PH time)'), { target: { value: '2026-12-02T08:00' } })
+    fireEvent.click(screen.getByRole('button', { name: /Send notice/ }))
+    expect(screen.getByText(/of your town\?/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, send' }))
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/municipal/system-notices', expect.objectContaining({ audience: 'partners', title: 'Fiesta road closure' })))
+  })
+
+  it('a town can cancel its own notices, not Bansud\'s', async () => {
+    api.get.mockResolvedValue({ data: [summary({ id: 1, title: 'Database upgrade' }), summary({ id: 2, title: 'Fiesta road closure', municipality: { id: 4, name: 'Gloria' } })] })
+    renderAt('/municipal/system-notices', <Route path="/municipal/system-notices" element={asTown(<AdminSystemNotices />)} />)
+
+    await screen.findByText('Database upgrade')
+    const list = within(screen.getByRole('region', { name: 'Sent notices' }))
+    const bansud = list.getByText('Database upgrade').closest('li')!
+    const mine = list.getByText('Fiesta road closure').closest('li')!
+    expect(bansud).toHaveTextContent('Bansud Tourism Office')
+    expect(within(bansud).queryByRole('button', { name: 'Cancel notice' })).toBeNull()
+    expect(mine).toHaveTextContent('Gloria Tourism Office')
+    expect(within(mine).getByRole('button', { name: 'Cancel notice' })).toBeInTheDocument()
+  })
+})
+
+describe('Tourism Office inbox alerts (plan Stage 5 follow-up)', () => {
+  const alert = (id: number, type: string, title: string, data: Record<string, unknown>) => ({
+    id, type, title, message: `${title} message`, data, read_at: null, created_at: '2026-11-30T01:00:00Z',
+  })
+  const inbox = {
+    data: [
+      alert(1, 'office_cashout_review', 'Cashout to review', { payout_id: 12 }),
+      alert(2, 'office_business_application', 'Business application to review', { business_id: 5 }),
+      alert(3, 'office_rider_application', 'Rider application to review', { rider_id: 9 }),
+      alert(4, 'office_sos_bansud', 'Bansud Tourism Office stepped in on an SOS', { sos_id: 3 }),
+      alert(5, 'local_notice', 'Gloria Tourism Office: Fiesta', {}),
+    ],
+    meta: { current_page: 1, last_page: 1, per_page: 20, total: 5 },
+  }
+  const openLinks = () => screen.getAllByRole('link', { name: 'Open' }).map((a) => a.getAttribute('href'))
+
+  it('a town office opens each alert on its own /municipal page', async () => {
+    api.get.mockResolvedValue(inbox)
+    renderAt('/municipal/notifications', <Route path="/municipal/notifications" element={<OfficePortalProvider value={MUNICIPAL_PORTAL}><AdminNotifications /></OfficePortalProvider>} />)
+
+    expect(await screen.findByText('Cashout to review')).toBeInTheDocument()
+    expect(api.get).toHaveBeenCalledWith('/municipal/notifications', { params: { page: 1 } })
+    expect(openLinks()).toEqual(['/municipal/cashouts/12', '/municipal/businesses/5', '/municipal/onboarding', '/municipal/live/sos'])
+    // Readable type labels; other types keep their type name.
+    expect(screen.getByText('SOS · Bansud stepped in')).toBeInTheDocument()
+    expect(screen.getByText('Cashout review')).toBeInTheDocument()
+    expect(screen.getByText('local notice')).toBeInTheDocument()
+    // The message is also stacked under the title for small screens (hidden from md up).
+    expect(screen.getAllByText('Cashout to review message')).toHaveLength(2)
+  })
+
+  it('Bansud opens them on /admin', async () => {
+    api.get.mockResolvedValue(inbox)
+    renderAt('/admin/notifications', <Route path="/admin/notifications" element={<AdminNotifications />} />)
+
+    expect(await screen.findByText('Cashout to review')).toBeInTheDocument()
+    expect(openLinks()).toEqual(['/admin/cashouts/12', '/admin/businesses/5', '/admin/rider-onboarding', '/admin/live/sos'])
+  })
+
+  it('shows the unread count and marks one alert read, leaving the others unread', async () => {
+    let unread = 2
+    const rows = [
+      alert(1, 'office_cashout_review', 'Cashout to review', { payout_id: 12 }),
+      alert(2, 'office_business_application', 'Business application to review', { business_id: 5 }),
+      { ...alert(3, 'local_notice', 'Already read notice', {}), read_at: '2026-11-30T02:00:00Z' },
+    ]
+    api.get.mockImplementation(async (url: string) => (url.endsWith('/unread-count') ? { count: unread } : { data: rows, meta: { ...inbox.meta, total: 3 } }))
+    api.post.mockImplementation(async (url: string) => {
+      unread = 1
+      rows[0] = { ...rows[0], read_at: '2026-11-30T03:00:00Z' }
+      return { url }
+    })
+    renderAt('/municipal/notifications', <Route path="/municipal/notifications" element={<OfficePortalProvider value={MUNICIPAL_PORTAL}><AdminNotifications /></OfficePortalProvider>} />)
+
+    expect(await screen.findByTestId('unread-count')).toHaveTextContent('2 unread')
+    expect(api.get).toHaveBeenCalledWith('/municipal/notifications/unread-count')
+    // Only unread rows can be marked; the read one has no button.
+    expect(screen.getAllByRole('button', { name: /^Mark ".*" as read$/ })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Mark "Already read notice" as read' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark "Cashout to review" as read' }))
+    await waitFor(() => expect(screen.getByTestId('unread-count')).toHaveTextContent('1 unread'))
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(api.post).toHaveBeenCalledWith('/municipal/notifications/1/read')
+    expect(screen.queryByRole('button', { name: 'Mark "Cashout to review" as read' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Mark "Business application to review" as read' })).toBeInTheDocument()
+    // The link still opens the alert's page.
+    expect(openLinks()).toContain('/municipal/cashouts/12')
+  })
+
+  describe('Open marks the alert read', () => {
+    const rows = [
+      alert(1, 'office_cashout_review', 'Cashout to review', { payout_id: 12 }),
+      alert(2, 'office_business_application', 'Business application to review', { business_id: 5 }),
+      { ...alert(3, 'office_cashout_payment', 'Already read payment', { payout_id: 30 }), read_at: '2026-11-30T02:00:00Z' },
+    ]
+    const page = () => renderAt('/municipal/notifications', <>
+      <Route path="/municipal/notifications" element={<OfficePortalProvider value={MUNICIPAL_PORTAL}><AdminNotifications /></OfficePortalProvider>} />
+      <Route path="/municipal/cashouts/:id" element={<p>cashout page</p>} />
+    </>)
+    const openFor = (title: string) => within(screen.getByText(title).closest('td') as HTMLElement).getByRole('link', { name: 'Open' })
+
+    beforeEach(() => {
+      api.get.mockImplementation(async (url: string) => (url.endsWith('/unread-count') ? { count: 2 } : { data: rows, meta: { ...inbox.meta, total: 3 } }))
+    })
+
+    it('opens the record and marks only that alert read', async () => {
+      api.post.mockResolvedValue({})
+      page()
+      fireEvent.click(openFor(await screen.findByText('Cashout to review').then((el) => el.textContent!)))
+      expect(await screen.findByText('cashout page')).toBeInTheDocument()
+      expect(api.post).toHaveBeenCalledTimes(1)
+      expect(api.post).toHaveBeenCalledWith('/municipal/notifications/1/read')
+    })
+
+    it('an alert already read is opened without marking it again', async () => {
+      page()
+      fireEvent.click(openFor(await screen.findByText('Already read payment').then((el) => el.textContent!)))
+      expect(await screen.findByText('cashout page')).toBeInTheDocument()
+      expect(api.post).not.toHaveBeenCalled()
+    })
+
+    it('still opens the record when marking it read fails', async () => {
+      api.post.mockRejectedValue(new Error('offline'))
+      page()
+      fireEvent.click(openFor(await screen.findByText('Cashout to review').then((el) => el.textContent!)))
+      expect(await screen.findByText('cashout page')).toBeInTheDocument()
+      expect(api.post).toHaveBeenCalledWith('/municipal/notifications/1/read')
+    })
+  })
+
+  it('Bansud marks one read on /admin, and "Mark All Read" is off when nothing is unread', async () => {
+    api.get.mockImplementation(async (url: string) => (url.endsWith('/unread-count') ? { count: 0 } : { data: [], meta: inbox.meta }))
+    renderAt('/admin/notifications', <Route path="/admin/notifications" element={<AdminNotifications />} />)
+
+    expect(await screen.findByTestId('unread-count')).toHaveTextContent('All caught up')
+    expect(api.get).toHaveBeenCalledWith('/admin/notifications/unread-count')
+    expect(screen.getByRole('button', { name: /Mark All Read/ })).toBeDisabled()
   })
 })

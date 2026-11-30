@@ -58,6 +58,8 @@ export interface SystemNoticeSummary {
   message: string
   audience: string
   audience_label: string
+  /** Municipal Office plan Stage 5: the town office that published a local notice (null: Bansud, network-wide). */
+  municipality?: { id: number; name: string | null } | null
   starts_at: string
   ends_at: string
   status: 'scheduled' | 'in_progress' | 'ended' | 'cancelled'

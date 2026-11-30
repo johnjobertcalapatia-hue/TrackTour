@@ -4,8 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class AuthApiTest extends TestCase
@@ -15,7 +15,7 @@ class AuthApiTest extends TestCase
     private array $validTouristData = [
         'first_name' => 'Juan',
         'last_name' => 'Tourist',
-        'email' => 'tourist@example.com',
+        'email' => 'tourist@gmail.com',
         'password' => 'Password123!',
         'password_confirmation' => 'Password123!',
         'date_of_birth' => '2000-01-15',
@@ -34,7 +34,12 @@ class AuthApiTest extends TestCase
 
     public function test_user_can_register_as_tourist(): void
     {
-        $response = $this->postJson('/api/register', $this->validTouristData);
+        Mail::fake();
+
+        $response = $this->postJson('/api/register', $this->validTouristData + [
+            'otp_code' => $this->registrationCode('tourist@gmail.com'),
+            'mobile_otp_code' => $this->mobileCode('09171234567'),
+        ]);
 
         $response->assertStatus(201)
             ->assertJsonStructure([
@@ -49,18 +54,18 @@ class AuthApiTest extends TestCase
                 'success' => true,
                 'data' => [
                     'user' => [
-                        'email' => 'tourist@example.com',
+                        'email' => 'tourist@gmail.com',
                         'role' => 'tourist',
                         'account_status' => 'approved',
                     ],
                 ],
             ]);
 
-        $this->assertDatabaseHas('users', [
-            'email' => 'tourist@example.com',
-            'role' => 'tourist',
-            'account_status' => 'approved',
-        ]);
+        // The account exists only because the emailed code was right.
+        $user = User::where('email', 'tourist@gmail.com')->firstOrFail();
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertDatabaseCount('personal_access_tokens', 1);
+        Mail::assertNothingSent();
     }
 
     public function test_rider_registration_rejects_a_barangay_from_another_municipality(): void
@@ -68,13 +73,11 @@ class AuthApiTest extends TestCase
         $bansud = \App\Models\Municipality::create(['name' => 'Bansud', 'district' => '1st', 'province' => 'Oriental Mindoro']);
         $gloria = \App\Models\Municipality::create(['name' => 'Gloria', 'district' => '1st', 'province' => 'Oriental Mindoro']);
         $gloriaBarangay = \App\Models\Barangay::create(['municipality_id' => $gloria->id, 'name' => 'Malamig']);
-        Cache::put('otp:09171234567', '123456', now()->addMinutes(5));
-
         $this->postJson('/api/register', [
             'first_name' => 'Pedro', 'last_name' => 'Rider', 'date_of_birth' => '2000-01-15',
             'email' => 'rider2@example.com', 'password' => 'Password123!', 'password_confirmation' => 'Password123!',
             'role' => 'rider', 'municipality_id' => $bansud->id, 'barangay_id' => $gloriaBarangay->id,
-            'mobile_number' => '09171234567', 'otp_code' => '123456',
+            'mobile_number' => '09171234567', 'otp_code' => $this->registrationCode('rider2@example.com'), 'mobile_otp_code' => $this->mobileCode('09171234567'),
             'confirm_age' => true, 'agree_terms' => true, 'agree_privacy' => true,
         ])->assertStatus(422)->assertJsonValidationErrors('barangay_id');
     }
@@ -87,10 +90,6 @@ class AuthApiTest extends TestCase
             'province' => 'Oriental Mindoro',
         ]);
 
-        // Rider registration is gated by a single-use OTP issued to the mobile
-        // number; seed the code the registration request must consume.
-        Cache::put('otp:09171234567', '123456', now()->addMinutes(5));
-
         $response = $this->postJson('/api/register', [
             'first_name' => 'Pedro',
             'last_name' => 'Rider',
@@ -101,8 +100,10 @@ class AuthApiTest extends TestCase
             'role' => 'rider',
             'municipality_id' => $municipality->id,
             'barangay_id' => \App\Models\Barangay::create(['municipality_id' => $municipality->id, 'name' => 'Poblacion'])->id,
+            'house_no_street' => 'Purok 3, Rizal Street',
             'mobile_number' => '09171234567',
-            'otp_code' => '123456',
+            'otp_code' => $this->registrationCode('rider@example.com'),
+            'mobile_otp_code' => $this->mobileCode('09171234567'),
             'referral_code' => null,
             'confirm_age' => true,
             'agree_terms' => true,
@@ -141,6 +142,7 @@ class AuthApiTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $response = $this->postJson('/api/login', [
@@ -165,6 +167,67 @@ class AuthApiTest extends TestCase
                     ],
                 ],
             ]);
+    }
+
+    public function test_unverified_tourists_cannot_login_or_receive_a_token(): void
+    {
+        User::create([
+            'email' => 'unverified@gmail.com',
+            'password' => Hash::make('Password123!'),
+            'role' => 'tourist',
+            'account_status' => 'approved',
+            'email_verified_at' => null,
+        ]);
+
+        $this->postJson('/api/login', [
+            'email' => 'unverified@gmail.com',
+            'password' => 'Password123!',
+        ])->assertForbidden()
+            ->assertJsonPath('email_verified', false)
+            ->assertJsonPath('requires_verification', true);
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
+    public function test_unverified_non_tourist_accounts_can_still_login(): void
+    {
+        User::create([
+            'email' => 'owner@example.com',
+            'password' => Hash::make('Password123!'),
+            'role' => User::ROLE_BUSINESS_OWNER,
+            'account_status' => User::ACCOUNT_STATUS_APPROVED,
+            'email_verified_at' => null,
+        ]);
+
+        $this->postJson('/api/login', [
+            'email' => 'owner@example.com',
+            'password' => 'Password123!',
+        ])->assertOk();
+
+        $this->assertDatabaseCount('personal_access_tokens', 1);
+    }
+
+    public function test_unverified_tourist_cannot_use_an_existing_api_token(): void
+    {
+        $user = User::create([
+            'email' => 'legacy-unverified@gmail.com',
+            'password' => Hash::make('Password123!'),
+            'role' => 'tourist',
+            'account_status' => 'approved',
+            'email_verified_at' => null,
+        ]);
+        $token = $user->createToken('legacy-token')->plainTextToken;
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->getJson('/api/user')
+            ->assertUnauthorized()
+            ->assertJsonPath('requires_verification', true);
+
+        $this->withHeader('Authorization', 'Bearer '.$token)
+            ->postJson('/api/logout')
+            ->assertOk();
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
     }
 
     public function test_user_cannot_login_with_invalid_credentials(): void
@@ -215,6 +278,7 @@ class AuthApiTest extends TestCase
             'password' => Hash::make('Password123!'),
             'role' => 'tourist',
             'account_status' => 'approved',
+            'email_verified_at' => now(),
         ]);
 
         $token = $user->createToken('api-token')->plainTextToken;

@@ -1,23 +1,21 @@
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
-import axios from 'axios'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Bell, ClipboardCheck, Bike, CalendarCheck, CalendarClock, CalendarX, Car, Check, ChevronLeft, ChevronRight, Clock, FileUp, Landmark, Loader2, LogOut, MapPin,
-  UtensilsCrossed,
+  AlertTriangle, Bell, ClipboardCheck, Bike, CalendarCheck, CalendarClock, CalendarX, Check, ChevronLeft, ChevronRight, Clock, Landmark, Loader2, LogOut, MapPin,
 } from 'lucide-react'
 import { apiErrorMessage, del, get, post } from '@/shared/services/api'
 import { useAuthStore } from '@/features/auth/services/auth-store'
 import { cn } from '@/shared/utils'
 import { OnboardingTracker } from '@/features/onboarding/components/OnboardingTracker'
+import RiderVehicleApplication from '@/features/onboarding/components/RiderVehicleApplication'
+import RegistrationUpdateCard from '@/features/onboarding/components/RegistrationUpdateCard'
 import {
-  SERVICE_LABELS, VEHICLE_LABELS, canRideHail, manilaDate, type OnboardingSlot, type RegistrationOffice, type RiderOnboardingState,
+  SERVICE_LABELS, VEHICLE_LABELS, manilaDate, type OnboardingSlot, type RegistrationOffice, type RiderOnboardingState,
 } from '@/features/onboarding/types'
 
 const POPPINS = { fontFamily: "'Poppins', ui-sans-serif, system-ui, sans-serif" }
 const card = 'rounded-3xl bg-white p-6 shadow-[0_14px_34px_rgba(6,40,20,0.08)] ring-1 ring-[#E7E2D6] sm:p-8'
-const input =
-  'w-full rounded-2xl border border-[#E2E8E3] bg-white px-4 py-3 text-sm text-[#14351F] outline-none transition focus:border-[#2E8B57] focus:ring-4 focus:ring-[#2E8B57]/15'
 
 /** The applicant's onboarding: application (steps 2–3), booking (step 4), tracker. */
 export default function RiderOnboardingPage() {
@@ -67,7 +65,8 @@ export default function RiderOnboardingPage() {
         <div className="mx-auto max-w-5xl px-5 pb-10 pt-4">
           {stepNumber && <p className="text-sm font-bold uppercase tracking-wide text-[#FFD000]">Step {stepNumber} of 4</p>}
           <h1 className="mt-1 text-3xl font-extrabold sm:text-4xl">
-            {stepNumber === 2 ? 'Your vehicle and documents' : stepNumber === 4 ? 'Book your onboarding' : 'My application'}
+            {/* Inner span: the global unlayered h1 colour in index.css beats utility classes on the h1. */}
+            <span className="text-white">{stepNumber === 2 ? 'Your vehicle and documents' : stepNumber === 4 ? 'Book your onboarding' : 'My application'}</span>
           </h1>
           <p className="mt-2 max-w-2xl text-white/85">
             {stepNumber === 2
@@ -87,220 +86,13 @@ export default function RiderOnboardingPage() {
         ) : data.account_status === 'rejected' ? (
           <Rejected data={data} />
         ) : !data.application.submitted || editing ? (
-          <ApplicationForm data={data} onDone={() => setEditing(false)} onCancel={data.application.submitted ? () => setEditing(false) : undefined} />
+          <RiderVehicleApplication data={data} onDone={() => setEditing(false)} onCancel={data.application.submitted ? () => setEditing(false) : undefined} />
         ) : needsBooking ? (
           <Booking office={data.office} current={data.appointment?.slot ?? null} onDone={() => setRebooking(false)} onCancel={data.appointment ? () => setRebooking(false) : undefined} />
         ) : (
           <Tracker data={data} onReschedule={() => setRebooking(true)} onEdit={() => setEditing(true)} />
         )}
       </main>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Step 2 – 3: application
-// ---------------------------------------------------------------------------
-
-function ApplicationForm({ data, onDone, onCancel }: { data: RiderOnboardingState; onDone: () => void; onCancel?: () => void }) {
-  const queryClient = useQueryClient()
-  const app = data.application
-  const [part, setPart] = useState<'vehicle' | 'documents'>('vehicle')
-  const [services, setServices] = useState<string[]>(app.requested_services.length ? app.requested_services : ['food'])
-  const [form, setForm] = useState({
-    vehicle_type: app.vehicle_type ?? 'motorcycle',
-    vehicle_make: app.vehicle_make ?? '',
-    vehicle_model: app.vehicle_model ?? '',
-    vehicle_plate_number: app.vehicle_plate_number ?? '',
-    vehicle_year: app.vehicle_year ? String(app.vehicle_year) : '',
-    license_number: app.license_number ?? '',
-    license_expiry: app.license_expiry ?? '',
-  })
-  const [files, setFiles] = useState<Record<string, File | null>>({})
-  const [errors, setErrors] = useState<Record<string, string[]>>({})
-
-  const submit = useMutation({
-    mutationFn: () => {
-      const body = new FormData()
-      services.forEach((s) => body.append('requested_services[]', s))
-      Object.entries(form).forEach(([k, v]) => v && body.append(k, v))
-      Object.entries(files).forEach(([k, f]) => f && body.append(k, f))
-      return post('/rider/onboarding/application', body)
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['rider-onboarding'] })
-      onDone()
-    },
-    onError: (e) => {
-      if (axios.isAxiosError(e) && e.response?.status === 422) {
-        const errs = (e.response.data as { errors?: Record<string, string[]> }).errors ?? {}
-        setErrors(errs)
-        const vehicleFields = ['requested_services', 'vehicle_type', 'vehicle_plate_number', 'vehicle_year', 'license_number', 'license_expiry']
-        if (Object.keys(errs).some((k) => vehicleFields.includes(k.split('.')[0]!))) setPart('vehicle')
-      }
-    },
-  })
-
-  const bicycle = form.vehicle_type === 'bicycle'
-  const toggleService = (s: string) => {
-    if (s === 'transport' && !canRideHail(form.vehicle_type)) return
-    setServices((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]))
-  }
-  const chooseVehicle = (key: string) => {
-    setForm((f) => ({ ...f, vehicle_type: key }))
-    // A bicycle cannot carry passengers: drop ride-hailing if it was chosen.
-    if (!canRideHail(key)) setServices((cur) => cur.filter((x) => x !== 'transport'))
-  }
-
-  const field = (key: keyof typeof form, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <div>
-      <label htmlFor={`app-${key}`} className="mb-1.5 block text-sm font-semibold">{label}</label>
-      <input id={`app-${key}`} value={form[key]} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))} className={input} {...props} />
-      {errors[key]?.[0] && <p className="mt-1 text-xs text-red-600">{errors[key]?.[0]}</p>}
-    </div>
-  )
-
-  const goNext = (e: FormEvent) => {
-    e.preventDefault()
-    if (services.length === 0) {
-      setErrors({ requested_services: ['Choose at least one rider service.'] })
-      return
-    }
-    setErrors({})
-    setPart('documents')
-  }
-
-  return (
-    <div className={card}>
-      <div className="mb-6 flex gap-2" aria-label="Application parts">
-        {(['vehicle', 'documents'] as const).map((p, i) => (
-          <span key={p} className={cn('h-1.5 flex-1 rounded-full', part === p || (p === 'vehicle' && part === 'documents') ? 'bg-[#2E8B57]' : 'bg-[#E2E8E3]')} aria-label={i === 0 ? 'Vehicle and service' : 'Documents'} />
-        ))}
-      </div>
-
-      {part === 'vehicle' ? (
-        <form onSubmit={goNext} className="space-y-6">
-          <fieldset>
-            <legend className="text-lg font-bold">Choose your rider service</legend>
-            <p className="text-sm text-[#5B6A60]">Select one or both, subject to eligibility.</p>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {[
-                { key: 'food', icon: UtensilsCrossed, text: 'Pick up from restaurants and deliver to tourists.' },
-                { key: 'transport', icon: Car, text: 'Drive passengers around Bansud and nearby towns.' },
-              ].map((s) => {
-                const on = services.includes(s.key)
-                const blocked = s.key === 'transport' && !canRideHail(form.vehicle_type)
-                return (
-                  <button
-                    key={s.key}
-                    type="button"
-                    role="checkbox"
-                    aria-checked={on}
-                    aria-disabled={blocked}
-                    disabled={blocked}
-                    onClick={() => toggleService(s.key)}
-                    className={cn('flex items-start gap-3 rounded-2xl p-4 text-left ring-2 transition disabled:cursor-not-allowed disabled:opacity-50', on ? 'bg-[#E6F2EB] ring-[#2E8B57]' : 'bg-white ring-[#E2E8E3] hover:ring-[#CFE5D7]')}
-                  >
-                    <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', on ? 'bg-[#0B5D2E] text-[#FFD000]' : 'bg-[#F4F6F4] text-[#0B5D2E]')}>
-                      <s.icon className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-bold">{SERVICE_LABELS[s.key]}</span>
-                      <span className="block text-sm text-[#5B6A60]">{blocked ? 'Needs a motorcycle, tricycle, car or van — a bicycle is for food delivery only.' : s.text}</span>
-                    </span>
-                    {on && <Check className="h-5 w-5 shrink-0 text-[#0B5D2E]" aria-hidden="true" />}
-                  </button>
-                )
-              })}
-            </div>
-            {errors.requested_services?.[0] && <p className="mt-2 text-xs text-red-600">{errors.requested_services[0]}</p>}
-          </fieldset>
-
-          <fieldset>
-            <legend className="text-lg font-bold">Vehicle information</legend>
-            <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Vehicle type">
-              {Object.entries(VEHICLE_LABELS).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="radio"
-                  aria-checked={form.vehicle_type === key}
-                  onClick={() => chooseVehicle(key)}
-                  className={cn('rounded-full px-4 py-2 text-sm font-semibold ring-2', form.vehicle_type === key ? 'bg-[#0B5D2E] text-white ring-[#0B5D2E]' : 'bg-white ring-[#E2E8E3] hover:ring-[#CFE5D7]')}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {field('vehicle_plate_number', bicycle ? 'Plate number (not needed for a bicycle)' : 'Plate number', { required: !bicycle, maxLength: 20, placeholder: 'ABC 1234' })}
-              {field('vehicle_year', 'Year (optional)', { type: 'number', min: 1980, max: new Date().getFullYear() + 1 })}
-              {field('vehicle_make', 'Make (optional)', { maxLength: 50, placeholder: 'Honda' })}
-              {field('vehicle_model', 'Model (optional)', { maxLength: 50, placeholder: 'Click 125' })}
-              {field('license_number', bicycle ? "Driver's license number (optional)" : "Driver's license number", { required: !bicycle, maxLength: 30 })}
-              {field('license_expiry', bicycle ? 'License expiry (optional)' : 'License expiry', { required: !bicycle, type: 'date' })}
-            </div>
-          </fieldset>
-
-          <div className="flex flex-wrap justify-end gap-3">
-            {onCancel && <button type="button" onClick={onCancel} className="rounded-full px-5 py-3 text-sm font-semibold ring-1 ring-[#E2E8E3] hover:bg-[#F4F6F4]">Cancel</button>}
-            <button type="submit" className="inline-flex items-center gap-2 rounded-full bg-[#0B5D2E] px-6 py-3 text-sm font-bold text-white hover:bg-[#094A25]">
-              Continue <ArrowRight className="h-4 w-4" />
-            </button>
-          </div>
-        </form>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit.mutate()
-          }}
-          className="space-y-6"
-        >
-          <div>
-            <h2 className="text-lg font-bold">Upload identification and requirements</h2>
-            <p className="text-sm text-[#5B6A60]">Clear photos or PDFs, up to 8 MB each. Bring the originals to your appointment.</p>
-          </div>
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {app.documents.map((doc) => {
-              const picked = files[doc.key]
-              const done = Boolean(picked) || doc.uploaded
-              return (
-                <li key={doc.key}>
-                  <label className={cn('flex cursor-pointer items-center gap-3 rounded-2xl p-4 ring-2 transition', done ? 'bg-[#E6F2EB] ring-[#2E8B57]' : 'bg-white ring-[#E2E8E3] hover:ring-[#CFE5D7]')}>
-                    <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl', done ? 'bg-[#0B5D2E] text-white' : 'bg-[#F4F6F4] text-[#0B5D2E]')}>
-                      {done ? <Check className="h-5 w-5" /> : <FileUp className="h-5 w-5" />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-bold">
-                        {doc.name} {doc.key !== 'nbi_clearance' && !bicycle ? <span className="text-red-600">*</span> : <span className="font-normal text-[#7A867F]">(optional)</span>}
-                      </span>
-                      <span className="block truncate text-xs text-[#5B6A60]">{picked ? picked.name : doc.uploaded ? 'Uploaded — choose a file to replace' : 'Choose a file'}</span>
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,application/pdf"
-                      className="sr-only"
-                      aria-label={doc.name}
-                      onChange={(e) => setFiles((f) => ({ ...f, [doc.key]: e.target.files?.[0] ?? null }))}
-                    />
-                  </label>
-                  {errors[doc.key]?.[0] && <p className="mt-1 text-xs text-red-600">{errors[doc.key]?.[0]}</p>}
-                </li>
-              )
-            })}
-          </ul>
-          {submit.isError && Object.keys(errors).length === 0 && <p className="text-sm text-red-600">{apiErrorMessage(submit.error)}</p>}
-          <div className="flex flex-wrap justify-between gap-3">
-            <button type="button" onClick={() => setPart('vehicle')} className="inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold ring-1 ring-[#E2E8E3] hover:bg-[#F4F6F4]">
-              <ArrowLeft className="h-4 w-4" /> Back
-            </button>
-            <button type="submit" disabled={submit.isPending} className="inline-flex items-center gap-2 rounded-full bg-[#0B5D2E] px-6 py-3 text-sm font-bold text-white hover:bg-[#094A25] disabled:opacity-50">
-              {submit.isPending && <Loader2 className="h-4 w-4 animate-spin" />} Submit application
-            </button>
-          </div>
-        </form>
-      )}
     </div>
   )
 }
@@ -509,6 +301,7 @@ function Tracker({ data, onReschedule, onEdit }: { data: RiderOnboardingState; o
             {chip}
           </span>
         </div>
+        {data.activation_blocker && <RegistrationUpdateCard reason={data.activation_blocker} hasPlate={Boolean(data.application.vehicle_plate_number)} awaitingPlate={!data.application.vehicle_plate_number && Boolean(data.application.vehicle_mv_file_number) && data.application.vehicle_registration_status === 'registered'} />}
         {reviewing && (
           <div className="mb-6 flex items-start gap-3 rounded-2xl bg-[#E6F2EB] p-4 text-sm text-[#0B5D2E]" role="status">
             <ClipboardCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />

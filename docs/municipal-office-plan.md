@@ -242,6 +242,173 @@ alert and can act on any.
   in `sos.test.tsx` and `municipal-portal.test.tsx`.
 - Full suites: Laravel 1564 passed (2 skipped), frontend 1109 passed.
 
+### Stage 4 — cashouts per municipality (built 2026-11-30, awaiting review)
+
+Decision D2: a municipal office reviews and approves its own riders' cashouts;
+the Bansud Tourism Office keeps sending every GCash payment.
+
+- **Municipal office.** `/municipal/payouts` list, summary, detail, ledger
+  re-check, start review, approve (staff password, as on Bansud), reject, the
+  earnings investigation and the payment proof — on the same
+  `AdminPayoutController` actions, limited to riders of its municipality.
+  Another town's cashout is **404** for every action. Approving also approves
+  a linked cancellation compensation (one transfer; existing behaviour).
+- **Payment stays with Bansud.** Mark paid and mark failed are not routed under
+  `/municipal`, and the actions refuse a municipal request (403) as a second
+  guard. A town's approved cashout shows "Waiting for the Bansud Tourism Office
+  to send the GCash payment". The two-person rule for large payouts (payer ≠
+  approver) is met naturally when a town approves and Bansud pays.
+- **Bansud.** Unchanged and district-wide: every cashout, every action; it can
+  still approve a town's rider itself. The list shows each rider's town; the
+  detail names the office of whoever started the review, approved or paid
+  ("Maria Santos (Gloria Tourism Office)"). Cancellation compensation requested
+  on its own stays Bansud-only.
+- **Frontend.** `AdminRiderCashouts` and `AdminCashoutInvestigation` use
+  `useOfficePortal()`; the town sidebar gains **Cashouts** (Tourism management)
+  with a count of requests to review.
+- Tests: `MunicipalCashoutTest` (5): town reviews/approves and Bansud pays, town
+  rejects, only own riders (every action 404 for another town), Bansud keeps
+  all and can approve a town's rider, routes closed both ways. Existing payout
+  suites unchanged (38 passing together). Frontend: town cases in
+  `cashouts.test.tsx`; sidebar test.
+- Full suites: Laravel 1684 passed (2 skipped), frontend 1177 passed.
+
+### Stage 5 — notifications and local notices (built 2026-11-30, awaiting review)
+
+Decision D4: a town's notice goes to its own business owners, staff and riders;
+Bansud's notices keep reaching everyone; tourist news stays in Announcements.
+
+- **Notifications.** `/municipal/notifications` (+ mark all read): the
+  officer's own inbox, the same `AdminNotificationController` Bansud uses.
+  Few events notify office accounts today (mainly Bansud notices sent to
+  "Everyone"); see "Open" below.
+- **Local notices.** New `system_notices.municipality_id` (migration
+  `2026_11_30_000001`; null = Bansud network notice, every existing row;
+  deleting a town deletes its local notices). `/municipal/system-notices`
+  list / send / cancel on `AdminSystemNoticeController`:
+  - Audiences for a town: business owners (+ their staff), riders, or both
+    (new `partners` audience, also offered to Bansud). Tourists and "everyone"
+    are refused (422).
+  - Recipients (`MunicipalScopeService::noticeRecipients`): owners by account,
+    profile or business town; staff of the town's businesses; the town's
+    riders. Each gets a notification titled "Gloria Tourism Office: …" with a
+    notice period (not "Scheduled maintenance").
+  - The town's list shows Bansud's notices and its own (not other towns'); it
+    cancels only its own (Bansud's or another town's: 404).
+- **Banners.** `/system-notices/active` adds local notices of the towns the user
+  belongs to (`MunicipalScopeService::municipalityIdsFor`): a rider's town, a
+  business owner's account / profile / business towns, a staff member's
+  business towns. The banner reads "Gloria Tourism Office: …" with a megaphone
+  instead of the maintenance wording.
+- **Bansud.** Sends and cancels network notices as before (the message and
+  notification text are unchanged); its list now shows every town's local
+  notices too, labelled with the publishing office, and it can cancel any.
+- **Frontend.** `AdminSystemNotices` and `AdminNotifications` use
+  `useOfficePortal()`; town sidebar: **Notifications** (Records & analytics),
+  **System Notices** (System).
+- Tests: `MunicipalNoticesTest` (9): partners / owners / riders recipients,
+  tourists refused, banners by town, lists by office, cancel rules, inbox, Bansud
+  unchanged, routes closed both ways. Existing `NotificationsModuleTest`
+  unchanged. Frontend: town banner wording, town form audiences and send,
+  cancel only own (`owner-notifications.test.tsx`); sidebar test.
+- Full suites: Laravel 1693 passed (2 skipped), frontend 1180 passed (one rider
+  dispatch UI test failed once under full-suite load and passed alone and on
+  the rerun; not touched by this stage).
+
+**Office inbox alerts (built 2026-11-30, follow-up "go": all three candidates).**
+`OfficeAlertService` sends work waiting for an office to that office's inbox.
+The handling office of a town is its approved `tourism_office` accounts;
+Bansud, an unknown town, or a town with no approved office account falls back
+to the Bansud Tourism Office (non-suspended, non-rejected accounts). Alerts are
+sent after the transaction commits (`DB::afterCommit`) and an alert failure is
+reported, never thrown, so it cannot block the action.
+
+| Event | Who is told | Type | Opens |
+|---|---|---|---|
+| Rider requests a cashout (`RiderPayoutService::requestPayout`) | The rider's office | `office_cashout_review` | Cashouts › that request |
+| A town office approves a cashout (`approve`) | Bansud (it sends the GCash payment, D2) | `office_cashout_payment` | Cashouts › that request |
+| New business (`store`), documents submitted (`submitForReview`), approved business changed (`update` re-pend) | The business's office; one unread alert per business, later events update it | `office_business_application` | Businesses › that business |
+| Rider sends requirements (`RiderOnboardingService::submitApplication`) | The rider's office; one unread per rider | `office_rider_application` | Rider Onboarding |
+| Bansud acknowledges / sends help / resolves a town's SOS (`SosAlertService`) | That town's office; one unread per alert; never for Bansud's own SOS or when a town acts on its own | `office_sos_bansud` | SOS Alerts |
+
+Bansud approving its own cashout sends nothing (it pays next). Office
+Notifications pages show an **Open** link per alert, in the office's own portal
+(`officeAlertLink`). Tests: `OfficeAlertsTest` (8);
+`owner-notifications.test.tsx` (+2, links for a town and for Bansud). Full
+suites: Laravel 1701 passed (2 skipped), frontend 1182 passed.
+
+**Browser verification, Stages 4–5 (2026-11-30).** Isolated SQLite copy, local
+build, headless Chrome, desktop 1440×900 and mobile 390×844. Offices: Bansud
+(district), Gloria and Bongabong (approved office accounts), Pinamalayan (only
+a pending account, so Bansud is the fallback).
+- Passed: town inboxes and cashout queues show only their own town (another
+  town's cashout URL → "could not be loaded", 404); Gloria approves → Bansud
+  gets "Cashout ready to pay" → Bansud pays, both offices named; Bongabong
+  rejects; wrong approver password → "Your password is incorrect."; Pinamalayan
+  and Bansud riders' cashouts / applications go to Bansud; registered →
+  submitted business folds into one alert; two Bansud actions on a Gloria SOS
+  fold into one alert ("…resolved SOS-… in Gloria"); after Mark All Read a new
+  event makes a new unread alert; every Open link lands on the right page; with
+  the notifications table missing, a cashout request still succeeds and the
+  error is logged.
+- Fixed (Stage 5 inbox): on phones the message, date and some Open links were
+  only reachable by scrolling the table sideways, and a long title pushed the
+  desktop table past its card. Small screens now stack message and date under
+  the title; titles wrap; Message/Type/Date columns appear from md/xl/sm up.
+  Office alert types show readable labels ("SOS · Bansud stepped in" instead
+  of "Office Sos Bansud").
+- Fixed after approval (2026-11-30): the GCash payment forms (cashout and
+  compensation payout) sent Philippine local time without a zone while the app
+  runs in UTC, so the default "Date and time sent" was 8 h in the future and
+  refused ("The paid at field must be a date before or equal to now"). The
+  forms now send the instant in UTC (`Date#toISOString()`, "…Z");
+  `AdminPayoutController::markPaid` and `AdminCompensationPayoutController::
+  markPaid` convert a zoned time to the app timezone (a plain time is read as
+  before). Browser check: untouched default 03:12 PHT saved as 19:12 UTC and
+  shown as 03:12 AM. Tests: `MunicipalCashoutTest` (+1: +08:00 and "Z"
+  accepted and stored as that instant, future refused), `PayoutStatementTest`
+  (compensation "Z" time stored as that instant), `cashouts.test.tsx` (form
+  sends "…Z").
+- Found, not in Stage 4/5: (2)–(6) below, fixed in the correction pass.
+
+**Stage 4/5 correction pass (2026-11-30, approved).** No Stage 6, commission,
+charge or split changes.
+- (2) Financial verification: this request now counts by its own status — the
+  amount transferred once paid (`paid_amount`; a transfer must equal the
+  approved amount, so there is no partial payment), the amount asked while
+  open, ₱0 once rejected/cancelled/failed — and the sums run in whole
+  centavos. The server sends `this_request` / `this_request_state`; the page
+  labels it "This request (paid / to be paid / released, not paid)". "Paid out
+  before" is now "Paid on other cashouts" (it always counted every other paid
+  cashout, later ones too). Browser: Bongabong ₱70 paid → "This request (paid)
+  ₱70.00", remaining ₱80.00 (was ₱0.00 and ₱150.00).
+- (6) A `tourism_office` account assigned to Bansud (its /municipal portal shows
+  Bansud's items) now gets Bansud's alerts alongside the Bansud Tourism Office
+  (`OfficeAlertService::handlingOffice`). Other towns, and towns without an
+  office, route as before; only Bansud pays.
+- (5) SOS: `municipality.has_office` (false when the town has no approved office
+  account; Bansud always true) → Bansud's card reads "Pinamalayan · no office ·
+  Bansud handles". Display only.
+- (3) Inbox: `GET {portal}/notifications/unread-count` and `POST
+  {portal}/notifications/{id}/read` (own notifications only; another user's →
+  404). The page shows "N unread" / "All caught up" and a "Mark read" button on
+  each unread row; both sidebars badge Notifications. A read alert is not
+  updated again: the next event starts a new one. Follow-up (approved): "Open"
+  on an unread alert also marks it read (only that one); navigation never waits
+  for it, and a failed mark leaves the alert unread.
+- (4) Bansud's Cashouts badge = `bansud_action_count` on `/admin/payouts/summary`:
+  every approved cashout (Bansud pays) + pending/under-review cashouts whose
+  rider Bansud handles (Bansud, no town, town without an approved office;
+  `OfficeAlertService::townsWithOwnOffice`) + open compensation requested on its
+  own. Paid, rejected, cancelled, failed and a town's own review queue are not
+  counted. Browser: 3 → 2 after paying a cashout → 1 after paying a compensation.
+- Payment forms (both) checked in the browser with the untouched default time
+  07:35 PHT: stored 23:35 UTC, shown 07:35 AM.
+- Flaky test: `EmailVerificationTest::test_resend_is_rate_limited_…` failed 3 of
+  40 runs alone ("59 is identical to 60"): the cooldown counts whole seconds on
+  the real clock, so a second boundary between the two requests reads 59.
+  Timing, not test order (array cache, flushed per test). The test now freezes
+  the clock and also checks the countdown; 60/60 alone after.
 Not in scope: separate dashboards or controllers per town; letting towns change
 Bansud's limits, other towns' data, or municipalities themselves (already
 refused today).

@@ -83,6 +83,12 @@ class Booking extends Model
         return $this->hasMany(BookingItem::class);
     }
 
+    /** Hotels Phase 3: physical rooms given to this reservation, per night (owner-only data). */
+    public function roomNights(): HasMany
+    {
+        return $this->hasMany(BookingRoomNight::class);
+    }
+
     public function statusLogs(): HasMany
     {
         return $this->hasMany(BookingStatusLog::class)->orderBy('created_at')->orderBy('id');
@@ -96,5 +102,22 @@ class Booking extends Model
     public function isResortReservation(): bool
     {
         return $this->booking_type === self::TYPE_RESORT;
+    }
+
+    /**
+     * What kind of reservation this is, for reports and lists (Hotels Phase 1).
+     * Hotel and resort stays share booking_type 'resort' (one reservation
+     * engine), so a hotel's is reported as 'hotel', by the business category.
+     * Reporting rule: never count every booking_type = 'resort' as a resort.
+     */
+    public function reportType(): string
+    {
+        return self::reportTypeFor((string) $this->booking_type, $this->business?->loadMissing('category')->category?->name);
+    }
+
+    /** The same rule for rows read without models (booking_type + business category name). */
+    public static function reportTypeFor(string $bookingType, ?string $categoryName): string
+    {
+        return $bookingType === self::TYPE_RESORT && strcasecmp((string) $categoryName, 'Hotel') === 0 ? 'hotel' : $bookingType;
     }
 }

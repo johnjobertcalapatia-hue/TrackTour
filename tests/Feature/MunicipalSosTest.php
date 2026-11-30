@@ -138,6 +138,33 @@ class MunicipalSosTest extends TestCase
             ->assertJsonPath('data.responding_by', $this->bansudAdmin->name);
     }
 
+    public function test_bansud_is_told_which_towns_have_no_active_office_to_handle_their_sos(): void
+    {
+        $pinamalayan = Municipality::create(['name' => 'Pinamalayan', 'district' => '2nd', 'province' => 'Oriental Mindoro']);
+        $pending = $this->user('tourism_office', $pinamalayan);
+        $pending->update(['account_status' => 'pending_review']); // not an active office
+        $pinamalayanRider = $this->rider($pinamalayan);
+        $towns = [
+            'Gloria' => $this->raise($this->gloriaRider, $this->trip($this->gloriaRider, null, 'transport')),
+            'Bansud' => $this->raise($this->bansudRider, $this->trip($this->bansudRider, null, 'transport')),
+            'Pinamalayan' => $this->raise($pinamalayanRider, $this->trip($pinamalayanRider, null, 'transport')),
+        ];
+
+        $list = collect($this->actingAs($this->bansudAdmin, 'sanctum')->getJson('/api/admin/live/sos')->assertOk()->json('data.data'))->keyBy('id');
+        $this->assertTrue($list[$towns['Gloria']->id]['municipality']['has_office']);
+        $this->assertTrue($list[$towns['Bansud']->id]['municipality']['has_office']);
+        $this->assertFalse($list[$towns['Pinamalayan']->id]['municipality']['has_office']);
+
+        // Display only: the alert still belongs to its town, and Bansud acts on it as before.
+        $this->assertSame($pinamalayan->id, $towns['Pinamalayan']->municipality_id);
+        $this->postJson("/api/admin/live/sos/{$towns['Pinamalayan']->id}/acknowledge")->assertOk()
+            ->assertJsonPath('data.municipality.has_office', false);
+
+        // Once its office is approved, the town is named again.
+        $pending->update(['account_status' => 'approved']);
+        $this->getJson('/api/admin/live/sos')->assertOk()->assertJsonFragment(['id' => $pinamalayan->id, 'name' => 'Pinamalayan', 'has_office' => true]);
+    }
+
     public function test_an_alert_with_no_known_town_reaches_bansud_only(): void
     {
         $nowhere = User::create(['name' => 'Rider Nowhere', 'email' => 'nowhere@sos.test', 'password' => 'x', 'role' => 'rider', 'account_status' => 'approved']);

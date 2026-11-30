@@ -31,6 +31,8 @@ export interface ReservationLog {
 }
 
 export interface Reservation {
+  /** Hotels Phase 1: 'hotel' or 'resort' (tourist reservation page wording). */
+  business_kind?: 'hotel' | 'resort' | null
   id: number
   booking_number: string
   booking_type: string
@@ -106,9 +108,10 @@ export function stayLabel(r: Pick<Reservation, 'check_in_date' | 'check_out_date
 }
 
 /** "2 units · 4 guests · 2 nights · 9:00 AM" for an item. */
-export function itemDetail(item: ReservationItem): string {
+export function itemDetail(item: ReservationItem, hotel = false): string {
   const parts: string[] = []
-  if (item.units) parts.push(`${item.units} unit${item.units === 1 ? '' : 's'}`)
+  // Hotels Phase 1: a hotel's units are rooms.
+  if (item.units) parts.push(`${item.units} ${hotel ? 'room' : 'unit'}${item.units === 1 ? '' : 's'}`)
   if (item.guests) parts.push(`${item.guests} ${item.guests === 1 ? 'person' : 'people'}`)
   if (item.nights && item.booking_mode === 'overnight') parts.push(`${item.nights} night${item.nights === 1 ? '' : 's'}`)
   if (item.slot) parts.push(item.slot)
@@ -117,3 +120,5 @@ export function itemDetail(item: ReservationItem): string {
 }
 
 export const ACTOR_LABEL: Record<string, string> = { tourist: 'Guest', owner: 'Resort', staff: 'Resort staff', system: 'TrackTour' }
+/** Hotels Phase 1: the same history, said for a hotel. */
+export const HOTEL_ACTOR_LABEL: Record<string, string> = { owner: 'Hotel', staff: 'Hotel staff' }

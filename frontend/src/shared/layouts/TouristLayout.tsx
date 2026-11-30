@@ -7,6 +7,7 @@ import { TOURIST_NAV_ITEMS, useActiveTouristNav } from '@/features/tourist/compo
 import { cn } from '@/shared/utils'
 import { useVisibleBottomInset } from '@/shared/hooks/use-visible-bottom-inset'
 import { TouristLocationSharer } from '@/features/tourist/location-sharing'
+import TouristChatFab from '@/features/tourist/components/layout/TouristChatFab'
 
 export default function TouristLayout() {
   const location = useLocation()
@@ -18,6 +19,7 @@ export default function TouristLayout() {
     <div className="tourist-ui clay-ui min-h-screen bg-[#F6F4EE] text-[#17201B] lg:flex">
       {/* Opt-in only: sends nothing unless the tourist turned location sharing on. */}
       <TouristLocationSharer />
+      <TouristChatFab />
       {/* Desktop sidebar: full height, brand + navigation (same look as the owner portal) */}
       <div className="hidden lg:block sticky top-0 h-screen overflow-y-auto shrink-0 z-[2001]">
         <TouristSidebar />

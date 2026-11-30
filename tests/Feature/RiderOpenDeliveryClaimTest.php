@@ -597,5 +597,25 @@ class RiderOpenDeliveryClaimTest extends TestCase
         $this->assertFalse($second['success'] ?? false);
         $this->assertTrue($second['conflict'] ?? false);
         $this->assertSame($riderA->id, $delivery->fresh()->rider_id);
+        $this->assertDatabaseCount('ride_conversations', 0);
+    }
+
+    public function test_direct_claim_of_a_ride_creates_its_assignment_conversation(): void
+    {
+        $business = $this->makeBusiness();
+        $rider = $this->makeRider('open-ride-claim@example.com', ['current_service' => 'transport']);
+        $delivery = $this->makeOpenDelivery($this->makeOrder($business, [
+            'order_type' => 'transport',
+            'status' => 'pending',
+        ]));
+
+        $result = app(NearestRiderService::class)->handleRiderResponse($delivery->id, $rider->id, 'accepted');
+
+        $this->assertTrue($result['success'] ?? false);
+        $this->assertDatabaseHas('ride_conversations', [
+            'delivery_id' => $delivery->id,
+            'rider_id' => $rider->id,
+            'assignment_generation' => 1,
+        ]);
     }
 }
