@@ -41,8 +41,11 @@ use App\Services\StaffService;
 use App\Services\TourismOfficeService;
 use App\Services\TouristService;
 use App\Services\UserService;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Symfony\Component\Mailer\Bridge\Brevo\Transport\BrevoTransportFactory;
+use Symfony\Component\Mailer\Transport\Dsn;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -88,6 +91,12 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // MAIL_MAILER=brevo: send through Brevo's HTTPS API (BREVO_API_KEY).
+        // Railway's Hobby plan blocks outbound SMTP, so Gmail SMTP cannot be used there.
+        Mail::extend('brevo', fn () => (new BrevoTransportFactory)->create(
+            new Dsn('brevo+api', 'default', (string) config('services.brevo.key'))
+        ));
+
         Password::defaults(function () {
             return Password::min(8)
                 ->letters()

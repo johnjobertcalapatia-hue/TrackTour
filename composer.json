@@ -12,6 +12,8 @@
         "laravel/sanctum": "^4.3",
         "laravel/tinker": "^2.10.1",
         "resend/resend-php": "^1.16",
+        "symfony/brevo-mailer": "^7.4",
+        "symfony/http-client": "^7.4",
         "thiagoalessio/tesseract_ocr": "*"
     },
     "require-dev": {
