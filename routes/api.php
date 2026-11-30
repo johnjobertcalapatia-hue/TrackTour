@@ -751,6 +751,8 @@ Route::middleware('token.only')->group(function () {
         // Onboarding: application → appointment → tracker (pending riders).
         Route::get('/onboarding', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'show']);
         Route::post('/onboarding/application', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'submitApplication'])->middleware('throttle:20,1');
+        // Registration policy (2026-11-30): renewed / completed registration while it blocks activation.
+        Route::post('/onboarding/registration', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'updateRegistration'])->middleware('throttle:10,1,rider-registration-update');
         Route::get('/onboarding/slots', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'slots']);
         Route::post('/onboarding/appointment', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'book'])->middleware('throttle:20,1');
         Route::delete('/onboarding/appointment', [\App\Http\Controllers\Rider\RiderOnboardingController::class, 'cancel']);
@@ -1057,6 +1059,8 @@ Route::middleware('token.only')->group(function () {
         Route::post('/applicants/{rider}/decision', [$c, 'decision'])->whereNumber('rider');
         Route::post('/applicants/{rider}/requirements/verify', [$c, 'verifyRequirements'])->whereNumber('rider');
         Route::post('/applicants/{rider}/requirements/return', [$c, 'returnRequirements'])->whereNumber('rider');
+        // Rider onboarding Phase A (R6): allow a plate another active rider uses (reason required, audited).
+        Route::post('/applicants/{rider}/plate-override', [$c, 'plateOverride'])->whereNumber('rider')->middleware('throttle:20,1,onboarding-plate-override');
         Route::post('/applicants/{rider}/quick-approve', [$c, 'quickApprove'])->whereNumber('rider');
         Route::post('/applicants/{rider}/reschedule', [$c, 'reschedule'])->whereNumber('rider');
     });

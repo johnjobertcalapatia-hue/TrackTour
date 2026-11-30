@@ -111,9 +111,11 @@ class RideVehicleRulesTest extends TestCase
             'requested_services' => ['food', 'transport'], 'vehicle_type' => 'bicycle',
         ], ['Accept' => 'application/json'])->assertStatus(422)->assertJsonValidationErrors('requested_services');
 
-        // Food only: no plate, driver's license or OR/CR needed for a bicycle.
+        // Food only: no plate, driver's license or OR/CR needed for a bicycle; since Phase A
+        // only a photo of it (2026-11-30).
         $this->actingAs($applicant, 'sanctum')->post('/api/rider/onboarding/application', [
             'requested_services' => ['food'], 'vehicle_type' => 'bicycle',
+            'vehicle_photo' => UploadedFile::fake()->image('bike.jpg'),
         ], ['Accept' => 'application/json'])->assertOk();
         $this->assertSame('bicycle', $applicant->riderDetail()->value('vehicle_type'));
 

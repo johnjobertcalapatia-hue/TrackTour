@@ -130,11 +130,12 @@ describe('rider application — a bicycle is food delivery only', () => {
     const rideHailing = await screen.findByRole('checkbox', { name: /Ride-Hailing/ })
     expect(rideHailing).toHaveAttribute('aria-checked', 'true')
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Bicycle' }))
+    fireEvent.click(screen.getByRole('radio', { name: /Bicycle/ }))
     expect(rideHailing).toBeDisabled()
     expect(rideHailing).toHaveAttribute('aria-checked', 'false')
-    expect(screen.getByText(/a bicycle is for food delivery only/)).toBeInTheDocument()
-    expect(screen.getByLabelText('Plate number (not needed for a bicycle)')).not.toBeRequired()
-    expect(screen.getByLabelText("Driver's license number (optional)")).not.toBeRequired()
+    expect(rideHailing).toHaveTextContent('Not available for a bicycle')
+    // Rider onboarding Phase A: plate and license are not asked for a bicycle at all.
+    expect(screen.queryByLabelText(/^Plate number/)).toBeNull()
+    expect(screen.queryByLabelText(/^Driver's license number/)).toBeNull()
   })
 })

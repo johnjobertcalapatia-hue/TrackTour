@@ -6,6 +6,7 @@ use App\Models\ActivityLog;
 use App\Models\RiderReview;
 use App\Models\User;
 use App\Notifications\RiderAccountStatusChanged;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 /**
@@ -24,6 +25,9 @@ class AccountModerationService
     public function moderateRider(User $rider, User $actor, string $decision, ?string $remarks = null): User
     {
         $this->assertRole($rider, User::ROLE_RIDER);
+        if (in_array($decision, ['approved', 'reactivated'], true)) {
+            self::assertRiderVehicleActivatable($rider);
+        }
         $rider->update(['account_status' => $this->accountStatusFor($decision)]);
 
         RiderReview::create([
@@ -76,6 +80,23 @@ class AccountModerationService
         ActivityLog::record('business_owner.'.$decision, $this->scope->auditPrefix($actor).$description, $owner);
 
         return $owner->fresh();
+    }
+
+    /**
+     * Registration policy (product owner, 2026-11-30): every path that activates a
+     * rider account honours the onboarding activation blocker, not only the
+     * onboarding approval. A rider with no service eligibility rows counts as
+     * eligible for every service, so a plain account approval would otherwise
+     * activate a vehicle whose registration is in process, expired or unverified.
+     * Applications from the earlier form have no blocker (unchanged).
+     */
+    public static function assertRiderVehicleActivatable(User $rider): void
+    {
+        // Resolved lazily: RiderOnboardingService depends on this service.
+        $blocker = app(RiderOnboardingService::class)->activationBlocker($rider->riderDetail()->first());
+        if ($blocker !== null) {
+            throw ValidationException::withMessages(['vehicle_registration' => $blocker]);
+        }
     }
 
     private function accountStatusFor(string $decision): string

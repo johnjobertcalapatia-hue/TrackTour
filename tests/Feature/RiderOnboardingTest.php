@@ -69,7 +69,7 @@ class RiderOnboardingTest extends TestCase
         $this->actingAs($rider, 'sanctum')
             ->post('/api/rider/onboarding/application', ['requested_services' => ['food']], ['Accept' => 'application/json'])
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['vehicle_type', 'drivers_license_front', 'or_cr_image', 'license_expiry']);
+            ->assertJsonValidationErrors(['vehicle_type', 'drivers_license_front', 'or_image', 'cr_image', 'license_expiry', 'vehicle_photo']);
 
         $response = $this->submitApplication($rider, ['food', 'transport'])->assertOk();
 
@@ -654,7 +654,14 @@ class RiderOnboardingTest extends TestCase
         return $this->actingAs($rider, 'sanctum')->post('/api/rider/onboarding/application', [
             'requested_services' => $services,
             'vehicle_type' => 'motorcycle',
-            'vehicle_plate_number' => 'abc 1234',
+            // One plate per applicant: a plate already used by another active rider is refused (R6).
+            'vehicle_plate_number' => 'abc '.(1000 + $rider->id),
+            // Phase A vehicle details (required since 2026-11-30); the combined OR/CR file is
+            // still accepted from older app versions.
+            'vehicle_make' => 'Honda', 'vehicle_model' => 'Click 125', 'vehicle_year' => 2022, 'vehicle_color' => 'Red',
+            'vehicle_fuel_type' => 'gasoline', 'vehicle_engine_cc' => 125,
+            'vehicle_registration_status' => 'registered', 'vehicle_registration_expiry' => now()->addYear()->toDateString(),
+            'vehicle_photo' => UploadedFile::fake()->image('vehicle.jpg'),
             'license_number' => 'N01-23-456789',
             'license_expiry' => now()->addYear()->toDateString(),
             'drivers_license_front' => UploadedFile::fake()->image('front.jpg'),

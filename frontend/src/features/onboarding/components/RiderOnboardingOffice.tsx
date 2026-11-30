@@ -9,6 +9,10 @@ import { Modal } from '@/shared/components/Modal'
 import { Alert } from '@/shared/components/Alert'
 import { cn } from '@/shared/utils'
 import { OnboardingTracker } from '@/features/onboarding/components/OnboardingTracker'
+
+// Same labels as App\Support\RiderVehicleRules (office view shows labels, not keys).
+const FUEL_LABELS: Record<string, string> = { gasoline: 'Gasoline', diesel: 'Diesel', electric: 'Electric', hybrid: 'Hybrid', lpg: 'LPG', other: 'Other' }
+const REGISTRATION_LABELS: Record<string, string> = { registered: 'Registered', expired: 'Expired', in_process: 'In process' }
 import {
   ASSESSMENT_ITEMS, CHECKLIST_ITEMS, SERVICE_LABELS, VEHICLE_LABELS, manilaDate, type ApplicantSummary, type AvailabilityDay, type AvailabilityMonth,
   type Evaluation, type OnboardingAppointment, type OnboardingSlot, type OnboardingStage,
@@ -573,7 +577,17 @@ function ApplicantsTab({ params, onOpen }: { params: Record<string, number>; onO
 interface ApplicantDetail {
   applicant: ApplicantSummary & {
     documents?: { name: string; file_url: string }[]
-    vehicle: { type: string | null; plate_number: string | null; make: string | null; model: string | null; license_number: string | null; license_expiry: string | null }
+    vehicle: {
+      type: string | null; plate_number: string | null; make: string | null; model: string | null; license_number: string | null; license_expiry: string | null
+      // Rider onboarding Phase A.
+      make_unlisted?: boolean; plate_original?: string | null; mv_file_number?: string | null; temporary_id_type?: string | null; engine_cc?: number | null; color?: string | null
+      fuel_type?: string | null; chassis_number?: string | null; registration_status?: string | null; registration_expiry?: string | null
+      form_version?: number | null; year?: number | null
+    }
+    /** Things to check before verifying; never an automatic decision. */
+    review_flags?: { key: string; label: string }[]
+    /** Registration policy: why this rider cannot be activated yet (null when they can). */
+    activation_blocker?: string | null
     missing_documents: string[]
   }
   appointment: OnboardingAppointment | null
@@ -598,6 +612,8 @@ function ApplicantPanel({ riderId, params, onClose }: { riderId: number; params:
   const [rescheduleTo, setRescheduleTo] = useState('')
   const [message, setMessage] = useState('')
   const [quickServices, setQuickServices] = useState<string[] | null>(null)
+  // R6: allow a plate another active rider already uses (reason required, audited).
+  const [override, setOverride] = useState({ plate: '', reason: '' })
 
   const { data, isLoading } = useQuery({
     queryKey: ['onboarding-office', 'applicant', riderId, params],
@@ -615,7 +631,7 @@ function ApplicantPanel({ riderId, params, onClose }: { riderId: number; params:
       setMessage(
         action === 'decision'
           ? decisionMessages[String(body?.decision)] ?? 'Saved.'
-          : ({ 'check-in': 'Checked in.', 'no-show': 'Marked as no-show.', interview: 'Interview saved.', attendance: 'Attendance saved.', assessment: 'Assessment saved.', reschedule: 'Appointment scheduled; the applicant was notified.', 'requirements/verify': 'Requirements verified. Training has been scheduled.', 'requirements/return': 'Requirements returned for correction; the applicant was notified.', 'quick-approve': 'Rider approved. They can now go online.' }[action] ?? 'Saved.')
+          : ({ 'check-in': 'Checked in.', 'no-show': 'Marked as no-show.', interview: 'Interview saved.', attendance: 'Attendance saved.', assessment: 'Assessment saved.', reschedule: 'Appointment scheduled; the applicant was notified.', 'requirements/verify': 'Requirements verified. Training has been scheduled.', 'requirements/return': 'Requirements returned for correction; the applicant was notified.', 'quick-approve': 'Rider approved. They can now go online.', 'plate-override': 'Plate allowed. The applicant can now submit it.' }[action] ?? 'Saved.')
       )
       setNotes('')
       queryClient.invalidateQueries({ queryKey: ['onboarding-office'] })
@@ -847,9 +863,50 @@ function ApplicantPanel({ riderId, params, onClose }: { riderId: number; params:
                 <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                   <Item label="Requested services" value={requested.map((s) => SERVICE_LABELS[s] ?? s).join(', ')} />
                   <Item label="Vehicle" value={[data.applicant.vehicle.type && VEHICLE_LABELS[data.applicant.vehicle.type], data.applicant.vehicle.make, data.applicant.vehicle.model].filter(Boolean).join(' ')} />
-                  <Item label="Plate number" value={data.applicant.vehicle.plate_number} />
-                  <Item label="License" value={[data.applicant.vehicle.license_number, data.applicant.vehicle.license_expiry && `exp. ${data.applicant.vehicle.license_expiry}`].filter(Boolean).join(' · ')} />
+                  {(() => {
+                    const v = data.applicant.vehicle
+                    const bike = v.type === 'bicycle'
+                    return (
+                      <>
+                        {v.make_unlisted && <Item label="Brand" value={<>{v.make} <Badge tone="gold">not on list</Badge></>} />}
+                        {!bike && <Item label="Year" value={v.year} />}
+                        {!bike && <Item label="Color" value={v.color} />}
+                        {!bike && <Item label="Engine (CC)" value={v.engine_cc ?? (v.fuel_type === 'electric' ? 'Electric' : null)} />}
+                        {!bike && <Item label="Fuel type" value={v.fuel_type ? FUEL_LABELS[v.fuel_type] ?? v.fuel_type : null} />}
+                        {!bike && <Item label="Chassis number" value={v.chassis_number} />}
+                        {!bike && <Item label="Plate number" value={v.plate_number ? <>{v.plate_number}{v.plate_original && v.plate_original !== v.plate_number ? <span className="ml-1 font-normal text-[#7A867F]">(typed: {v.plate_original})</span> : null}</> : v.mv_file_number ? 'Not released yet (temporary plate)' : null} />}
+                        {!bike && v.mv_file_number && <Item label={v.temporary_id_type === 'conduction_sticker' ? 'Conduction sticker no.' : 'MV File Number'} value={v.mv_file_number} />}
+                        {!bike && <Item label="Registration" value={[v.registration_status ? REGISTRATION_LABELS[v.registration_status] ?? v.registration_status : null, v.registration_expiry && `expires ${manilaDate(v.registration_expiry, { month: 'short', day: 'numeric', year: 'numeric' })}`].filter(Boolean).join(' · ')} />}
+                        {!bike && <Item label="License" value={[v.license_number, v.license_expiry && `exp. ${v.license_expiry}`].filter(Boolean).join(' · ')} />}
+                      </>
+                    )
+                  })()}
                 </dl>
+                {data.applicant.activation_blocker && (
+                  <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-xs font-semibold text-red-700" role="status">Cannot be activated yet: {data.applicant.activation_blocker}</p>
+                )}
+                {(data.applicant.review_flags ?? []).length > 0 && (
+                  <div className="mt-3 rounded-xl bg-[#FFF8E1] px-3 py-2" aria-label="Check before verifying">
+                    <p className="text-xs font-bold uppercase tracking-wide text-[#7A5B00]">Check before verifying</p>
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-[#5C4A00]">
+                      {data.applicant.review_flags!.map((f) => <li key={f.key}>{f.label}</li>)}
+                    </ul>
+                  </div>
+                )}
+                {pending && data.applicant.vehicle.type !== 'bicycle' && (
+                  <details className="mt-3 rounded-xl ring-1 ring-[#E2E8E3]">
+                    <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">Allow a plate already used by another rider</summary>
+                    <div className="space-y-2 px-3 pb-3">
+                      <p className="text-xs text-[#5B6A60]">Only after checking the OR/CR (for example, a shared family vehicle). The reason is recorded in the history and the activity log.</p>
+                      <input aria-label="Plate number to allow" placeholder="Plate number" value={override.plate} onChange={(e) => setOverride((o) => ({ ...o, plate: e.target.value.toUpperCase() }))} className={input} />
+                      <textarea aria-label="Reason for allowing the plate" rows={2} placeholder="Reason (required)" value={override.reason} onChange={(e) => setOverride((o) => ({ ...o, reason: e.target.value }))} className={input} />
+                      <button type="button" className={ghost} disabled={!override.plate.trim() || override.reason.trim().length < 5}
+                        onClick={() => act.mutate({ action: 'plate-override', body: { plate_number: override.plate, reason: override.reason } }, { onSuccess: () => setOverride({ plate: '', reason: '' }) })}>
+                        Allow this plate
+                      </button>
+                    </div>
+                  </details>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {(data.applicant.documents ?? []).map((d) => (
                     <button key={d.file_url} type="button" className={ghost} onClick={() => openAuthenticatedDocument(d.file_url).catch((e: Error) => setMessage(e.message))}>

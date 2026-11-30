@@ -57,6 +57,10 @@ class VerificationDocumentController extends Controller
             'drivers-license-front' => 'drivers_license_front',
             'drivers-license-back' => 'drivers_license_back',
             'vehicle-registration' => 'or_cr_image',
+            'official-receipt' => 'or_image',
+            'certificate-of-registration' => 'cr_image',
+            'vehicle-photo' => 'vehicle_photo',
+            'temporary-plate' => 'temporary_plate_photo',
             'nbi-clearance' => 'nbi_clearance',
             default => null,
         };

@@ -58,6 +58,10 @@ class UserResource extends JsonResource
                     'drivers_license_front' => ['Driver license (front)', 'drivers-license-front'],
                     'drivers_license_back' => ['Driver license (back)', 'drivers-license-back'],
                     'or_cr_image' => ['Vehicle registration', 'vehicle-registration'],
+                    'or_image' => ['Official Receipt (OR)', 'official-receipt'],
+                    'cr_image' => ['Certificate of Registration (CR)', 'certificate-of-registration'],
+                    'vehicle_photo' => ['Vehicle photo', 'vehicle-photo'],
+                    'temporary_plate_photo' => ['Temporary plate photo', 'temporary-plate'],
                     'nbi_clearance' => ['NBI clearance', 'nbi-clearance'],
                 ])->filter(fn ($details, $field) => filled($this->riderDetail->getAttribute($field)))
                     ->map(fn ($details) => [
