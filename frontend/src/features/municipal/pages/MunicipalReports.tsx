@@ -9,6 +9,8 @@ import { StatusBadge } from '@/shared/components/StatusBadge'
 import { formatCurrency, formatDate } from '@/shared/utils'
 import { card, inputClass, PageHeader, StatCard } from '@/features/municipal/components/MunicipalUi'
 import { MUNICIPAL_API, type CountRow, type MunicipalReport } from '@/features/municipal/types'
+import TransactionReport from '@/features/admin/components/TransactionReport'
+import { ReportTabs, useReportTab } from '@/features/admin/components/ReportTabs'
 
 const manilaToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date())
 const daysAgo = (n: number) => {
@@ -63,7 +65,19 @@ function downloadCsv(report: MunicipalReport, municipality: string) {
   URL.revokeObjectURL(url)
 }
 
+/** Reports: the statistics overview, or the transaction report (?tab=transactions). */
 export default function MunicipalReports() {
+  const tab = useReportTab()
+
+  return (
+    <div>
+      <ReportTabs />
+      {tab === 'transactions' ? <TransactionReport /> : <MunicipalOverviewReport />}
+    </div>
+  )
+}
+
+function MunicipalOverviewReport() {
   const [from, setFrom] = useState(daysAgo(29))
   const [to, setTo] = useState(manilaToday())
   const [showTable, setShowTable] = useState(false)

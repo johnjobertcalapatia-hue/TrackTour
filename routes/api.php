@@ -970,6 +970,9 @@ Route::middleware('token.only')->group(function () {
         Route::get('/reports/tourism', [AdminReportController::class, 'tourism']);
         Route::get('/reports/business', [AdminReportController::class, 'business']);
         Route::get('/reports/cod-settlements', [AdminReportController::class, 'codSettlements']);
+        // Municipality Transaction Reports (docs/municipality-reports-plan.md): all real towns.
+        Route::get('/reports/transactions', [\App\Http\Controllers\Admin\AdminTransactionReportController::class, 'index']);
+        Route::get('/reports/transactions/export', [\App\Http\Controllers\Admin\AdminTransactionReportController::class, 'export'])->middleware('throttle:10,1');
 
         // POS & Sales (read-only Tourism Office sales monitoring)
         Route::get('/pos/sales', [AdminPosSalesController::class, 'sales']);
@@ -1096,6 +1099,9 @@ Route::middleware('token.only')->group(function () {
 
         Route::get('/documents', [\App\Http\Controllers\Municipal\MunicipalDocumentController::class, 'index']);
         Route::get('/reports', [\App\Http\Controllers\Municipal\MunicipalReportController::class, 'index']);
+        // Municipality Transaction Reports: this office's own town only (403 + log for any other).
+        Route::get('/reports/transactions', [\App\Http\Controllers\Municipal\MunicipalTransactionReportController::class, 'index']);
+        Route::get('/reports/transactions/export', [\App\Http\Controllers\Municipal\MunicipalTransactionReportController::class, 'export'])->middleware('throttle:10,1');
         Route::get('/activity-logs', [\App\Http\Controllers\Municipal\MunicipalActivityLogController::class, 'index']);
         Route::get('/profile', [\App\Http\Controllers\Municipal\MunicipalProfileController::class, 'show']);
         // POST because the payload is multipart (image uploads).
