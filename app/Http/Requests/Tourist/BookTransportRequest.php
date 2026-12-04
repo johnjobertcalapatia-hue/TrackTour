@@ -38,7 +38,7 @@ class BookTransportRequest extends FormRequest
             'distance_km' => ['sometimes', 'numeric', 'min:0'],
             'duration_min' => ['sometimes', 'integer', 'min:1'],
             // Rides: cash to the driver, or GCash online through PayMongo (2026-11-10).
-            'payment_method' => ['required', 'string', 'in:cash,gcash'],
+            'payment_method' => ['required', 'string', 'in:cash,gcash', \App\Support\OnlinePayments::rule()],
             'booking_notes' => ['nullable', 'string', 'max:500'],
         ];
     }

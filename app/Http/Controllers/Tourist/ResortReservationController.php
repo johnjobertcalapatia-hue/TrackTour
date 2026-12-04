@@ -35,7 +35,7 @@ class ResortReservationController extends Controller
             'customer_name' => ['required', 'string', 'min:2', 'max:255'],
             'customer_phone' => ['required', 'string', 'max:20'],
             'notes' => ['nullable', 'string', 'max:1000'],
-            'payment_option' => ['nullable', 'in:pay_at_resort,gcash'],
+            'payment_option' => ['nullable', 'in:pay_at_resort,gcash', \App\Support\OnlinePayments::rule(\App\Support\OnlinePayments::UNAVAILABLE_RESERVATION)],
             'client_reference' => ['nullable', 'string', 'max:64'],
         ]);
         return $this->run(function () use ($request, $business, $input) {

@@ -318,7 +318,7 @@ class FoodController extends Controller
             'delivery_latitude' => 'required_if:order_type,delivery|nullable|numeric|between:-90,90',
             'delivery_longitude' => 'required_if:order_type,delivery|nullable|numeric|between:-180,180',
             'customer_phone' => 'required|string|max:20',
-            'payment_method' => 'required|in:cash,gcash,card',
+            'payment_method' => ['required', 'in:cash,gcash,card', \App\Support\OnlinePayments::rule()],
             'notes' => 'nullable|string|max:500',
         ]);
 

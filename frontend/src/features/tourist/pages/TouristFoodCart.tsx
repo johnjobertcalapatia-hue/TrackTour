@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { get, post } from '@/shared/services/api'
 import { createCheckoutSession } from '@/shared/services/payment'
+import { useOnlinePaymentsEnabled } from '@/shared/hooks/use-online-payments'
 import { useAuthStore } from '@/features/auth/services/auth-store'
 import { ArrowLeft, Trash2, Plus, Minus, ShoppingCart, Smartphone, Banknote, Zap, MapPin, StickyNote, Store, UtensilsCrossed, Search, X, LocateFixed, User, AlertCircle, Check, Layers } from 'lucide-react'
 import { formatCurrency, toAssetUrl } from '@/shared/utils'
@@ -169,6 +170,11 @@ export default function TouristFoodCart() {
   const [deliverySpeed, setDeliverySpeed] = useState<'standard' | 'fast'>('standard')
   const [riderTip, setRiderTip] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<'gcash' | 'cash'>('gcash')
+  // 2026-12-04: online payment can be switched off on the server: cash only then.
+  const onlinePayments = useOnlinePaymentsEnabled()
+  useEffect(() => {
+    if (!onlinePayments && paymentMethod !== 'cash') setPaymentMethod('cash')
+  }, [onlinePayments, paymentMethod])
   const [mapCenter, setMapCenter] = useState<[number, number]>(DEFAULT_CENTER)
   const [markerPos, setMarkerPos] = useState<[number, number] | null>(null)
   const [mapType, setMapType] = useState<'streets' | 'satellite'>('streets')
@@ -1212,6 +1218,7 @@ export default function TouristFoodCart() {
               {/* Payment Method */}
               <div className="mx-5 mt-4 mb-5 space-y-2">
                 <p className="text-sm font-semibold text-[#17201B]">Payment Method</p>
+                {onlinePayments && (
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('gcash')}
@@ -1228,6 +1235,7 @@ export default function TouristFoodCart() {
                   </div>
                   <span className={`w-4 h-4 rounded-full border-2 ${paymentMethod === 'gcash' ? 'border-blue-600 bg-blue-600' : 'border-gray-300'}`} />
                 </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setPaymentMethod('cash')}

@@ -30,6 +30,12 @@ class PaymentController extends Controller
         protected PaymongoService $paymongo,
     ) {}
 
+    /** Which payment choices the app may offer (public). */
+    public function options(): JsonResponse
+    {
+        return $this->successResponse(['online_enabled' => \App\Support\OnlinePayments::enabled()]);
+    }
+
     /**
      * Create a PayMongo Checkout Session for the given order or booking.
      *
@@ -37,6 +43,10 @@ class PaymentController extends Controller
      */
     public function createIntent(Request $request): JsonResponse
     {
+        if (! \App\Support\OnlinePayments::enabled()) {
+            return $this->errorResponse(\App\Support\OnlinePayments::UNAVAILABLE, 503);
+        }
+
         $validated = $request->validate([
             // ride_penalty: an owed ₱50 ride cancellation fee, paid on its own (Stage C, 2026-11-18).
             'payable_type' => 'required|in:order,booking,group_order,ride_penalty',
@@ -454,6 +464,14 @@ class PaymentController extends Controller
      */
     public function webhook(Request $request): JsonResponse
     {
+        // Online payment switched off: nothing is processed (PayMongo retries
+        // a 5xx later, so no event is lost if it is switched on again).
+        if (! \App\Support\OnlinePayments::enabled()) {
+            Log::warning('PayMongo webhook ignored: online payment is switched off');
+
+            return response()->json(['status' => 'online_payments_disabled'], 503);
+        }
+
         // Verify webhook signature
         $signatureHeader = $request->header('PayMongo-Signature', '');
         if (! $this->paymongo->verifyWebhookSignature($request->getContent(), $signatureHeader)) {

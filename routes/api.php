@@ -116,6 +116,9 @@ Route::post('/staff-invitations/{token}/accept', [\App\Http\Controllers\StaffInv
 // PayMongo Webhook (public — verified by signature)
 Route::post('/payments/webhook', [PaymentController::class, 'webhook']);
 
+// Which payment choices the app may offer (public; online payment can be switched off)
+Route::get('/payments/options', [PaymentController::class, 'options']);
+
 // Payment check (public — payment number is a unique secret)
 Route::get('/payments/check/{paymentNumber}', [PaymentController::class, 'checkAndConfirm']);
 Route::get('/payments/return', [PaymentController::class, 'paymongoReturn']);

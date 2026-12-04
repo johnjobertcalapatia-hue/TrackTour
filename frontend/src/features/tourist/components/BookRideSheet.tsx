@@ -4,6 +4,7 @@ import { ACTIVE_RIDE_KEY } from '@/features/tourist/services/active-ride'
 import { useNavigate } from 'react-router-dom'
 import { get, post } from '@/shared/services/api'
 import { formatCurrency, cn } from '@/shared/utils'
+import { useOnlinePaymentsEnabled } from '@/shared/hooks/use-online-payments'
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -249,6 +250,12 @@ export default function BookRideSheet({ isOpen = true, onClose, destination, des
   const [pinLabel, setPinLabel] = useState<{ name: string; address: string } | null>(null)
   const [vehicleType, setVehicleType] = useState('motorcycle')
   const [paymentMethod, setPaymentMethod] = useState('cash')
+  // 2026-12-04: online payment can be switched off on the server: cash only then.
+  const onlinePayments = useOnlinePaymentsEnabled()
+  const paymentMethods = onlinePayments ? PAYMENT_METHODS : PAYMENT_METHODS.filter((m) => m === 'cash')
+  useEffect(() => {
+    if (!onlinePayments && paymentMethod !== 'cash') setPaymentMethod('cash')
+  }, [onlinePayments, paymentMethod])
   // 2026-11-23: an owed cancellation fee is added to this ride's payment.
   const owedFees = useOwedCancellationFees()
   const [estimate, setEstimate] = useState<EstimateResult | null>(null)
@@ -838,7 +845,7 @@ export default function BookRideSheet({ isOpen = true, onClose, destination, des
               <div className="rounded-2xl border border-[#E5E9E7] p-3">
                 <p className="text-xs font-semibold text-[#56615B] mb-2">Pay with</p>
                 <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Payment method">
-                  {PAYMENT_METHODS.map((m) => (
+                  {paymentMethods.map((m) => (
                     <button
                       key={m}
                       type="button"

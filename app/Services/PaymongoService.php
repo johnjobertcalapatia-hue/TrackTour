@@ -18,9 +18,11 @@ class PaymongoService
         $this->baseUrl = (string) (config('services.paymongo.base_url') ?? 'https://api.paymongo.com/v1');
     }
 
+    /** False also while online payment is switched off: then no request is ever sent. */
     public function isConfigured(): bool
     {
-        return ! empty($this->secretKey) && ! str_contains($this->secretKey, 'your_secret_key');
+        return \App\Support\OnlinePayments::enabled()
+            && ! empty($this->secretKey) && ! str_contains($this->secretKey, 'your_secret_key');
     }
 
     protected function headers(): array
@@ -140,6 +142,10 @@ class PaymongoService
      */
     public function retrievePaymentIntent(string $piId): ?array
     {
+        if (! $this->isConfigured()) {
+            return null;
+        }
+
         try {
             $response = Http::withHeaders($this->headers())
                 ->timeout(10)

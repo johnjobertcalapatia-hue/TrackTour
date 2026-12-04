@@ -40,6 +40,9 @@ return [
     ],
 
     'paymongo' => [
+        // Master switch for online payment (App\Support\OnlinePayments). Off:
+        // cash / pay-at-resort only, and no request ever reaches PayMongo.
+        'enabled' => (bool) env('PAYMENTS_ONLINE_ENABLED', true),
         'secret_key' => env('PAYMONGO_SECRET_KEY'),
         'public_key' => env('PAYMONGO_PUBLIC_KEY'),
         'webhook_secret' => env('PAYMONGO_WEBHOOK_SECRET'),

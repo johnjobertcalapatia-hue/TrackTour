@@ -6,6 +6,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { CalendarDays, CheckCircle2, Lock, Minus, Plus, ShieldCheck, Users, X } from 'lucide-react'
 import { apiErrorMessage, get, post } from '@/shared/services/api'
 import { createCheckoutSession } from '@/shared/services/payment'
+import { useOnlinePaymentsEnabled } from '@/shared/hooks/use-online-payments'
 import { browser } from '@/shared/services/browser'
 import { useAuthStore } from '@/features/auth/services/auth-store'
 import { peso } from '@/shared/components/reservations/reservation-types'
@@ -69,6 +70,11 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
   const [reference] = useState(() => `rsv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)
   const [created, setCreated] = useState<Created | null>(null)
   const [payWith, setPayWith] = useState<'pay_at_resort' | 'gcash'>('pay_at_resort')
+  // 2026-12-04: online payment can be switched off on the server: pay on arrival only then.
+  const onlinePayments = useOnlinePaymentsEnabled()
+  useEffect(() => {
+    if (!onlinePayments && payWith !== 'pay_at_resort') setPayWith('pay_at_resort')
+  }, [onlinePayments, payWith])
   const [checkoutFailed, setCheckoutFailed] = useState(false)
   const [submitError, setSubmitError] = useState<{ message: string; fields: Record<string, string> } | null>(null)
 
@@ -305,7 +311,9 @@ export default function ReserveBuilder({ businessId, businessName, offerings, po
         <fieldset>
           <legend className="mb-1.5 text-xs font-semibold text-[#3B4540]">Payment</legend>
           <div className="grid gap-2 sm:grid-cols-2">
-            {([['pay_at_resort', hotel ? 'Pay at the hotel' : 'Pay at the resort', 'Pay when you arrive'], ['gcash', 'GCash online', 'Pay now; held 30 minutes while you pay']] as const).map(([value, label, hint]) => (
+            {([['pay_at_resort', hotel ? 'Pay at the hotel' : 'Pay at the resort', 'Pay when you arrive'], ['gcash', 'GCash online', 'Pay now; held 30 minutes while you pay']] as const)
+              .filter(([value]) => onlinePayments || value === 'pay_at_resort')
+              .map(([value, label, hint]) => (
               <label key={value} className={`flex cursor-pointer items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${payWith === value ? 'border-[#087F3F] bg-[#F3FAF5]' : 'border-[#E5E9E7]'}`}>
                 <input type="radio" name="rsv-payment" value={value} checked={payWith === value} onChange={() => setPayWith(value)} className="mt-0.5 accent-[#087F3F]" />
                 <span><span className="block font-medium text-[#17201B]">{label}</span><span className="block text-xs text-[#56615B]">{hint}</span></span>
