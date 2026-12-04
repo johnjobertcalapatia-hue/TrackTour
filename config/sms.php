@@ -5,6 +5,8 @@
 | Laravel; the provider only delivers the text.
 |
 | Drivers:
+|   iprogsms real SMS through iProgSMS (the user's choice, 2026-12-02; needs
+|            an API token and credits; Smart/TNT need a custom sender name)
 |   philsms  real SMS through PhilSMS (needs an approved sender ID and credits)
 |   log      local development only: writes the text to storage/logs/sms.log;
 |            refuses to send when APP_ENV=production
@@ -13,6 +15,15 @@
 
 return [
     'driver' => env('SMS_DRIVER', 'log'),
+
+    'iprogsms' => [
+        'base_url' => env('IPROGSMS_BASE_URL', 'https://www.iprogsms.com/api/v1'),
+        // From the iProgSMS dashboard. Keep it in .env only.
+        'token' => env('IPROGSMS_API_TOKEN'),
+        // Optional: 0, 1 or 2 (iProgSMS's route choice; their default is 0).
+        'sms_provider' => env('IPROGSMS_SMS_PROVIDER'),
+        'timeout' => (int) env('IPROGSMS_TIMEOUT', 10),
+    ],
 
     'philsms' => [
         'base_url' => env('PHILSMS_BASE_URL', 'https://app.philsms.com/api/v3'),
@@ -26,6 +37,7 @@ return [
     // Spending control: sends stop once this month's estimated spend would
     // pass the budget. Warnings are logged at 70% and 90%.
     'monthly_budget_php' => (float) env('SMS_MONTHLY_BUDGET_PHP', 300),
+    // iProgSMS: ₱1.00 per SMS at the base rate (less with bigger packs).
     'cost_per_sms_php' => (float) env('SMS_COST_PER_SMS_PHP', 0.35),
 
     // At most this many SMS (all purposes, all users) per hour, so a burst of

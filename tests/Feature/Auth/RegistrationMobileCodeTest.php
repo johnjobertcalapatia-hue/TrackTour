@@ -9,6 +9,7 @@ use App\Services\MobileVerificationCodeService;
 use App\Services\RegistrationEmailCodeService;
 use App\Services\Sms\ArraySmsProvider;
 use App\Services\Sms\LogSmsProvider;
+use App\Services\Sms\IProgSmsProvider;
 use App\Services\Sms\PhilSmsProvider;
 use App\Services\Sms\SmsProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -375,6 +376,70 @@ class RegistrationMobileCodeTest extends TestCase
         Http::fake();
         $this->assertFalse((new PhilSmsProvider)->send('09171234567', 'x')->sent);
         Http::assertNothingSent();
+    }
+
+    // ── iProgSMS (the user's choice, 2026-12-02) ─────────────────────────
+
+    public function test_iprogsms_gets_the_documented_request_and_a_success_counts_as_sent(): void
+    {
+        config(['sms.iprogsms.token' => 'test-token', 'sms.iprogsms.base_url' => 'https://www.iprogsms.com/api/v1', 'sms.iprogsms.sms_provider' => null]);
+        Http::fake(['www.iprogsms.com/*' => Http::response([
+            'status' => 200,
+            'message' => 'Your SMS message has been successfully added to the queue and will be processed shortly.',
+            'message_id' => 'iSms-XHYBk',
+        ], 200)]);
+
+        $result = (new IProgSmsProvider)->send('09171234567', 'TrackTour code: 123456.');
+
+        $this->assertTrue($result->sent);
+        $this->assertSame('iSms-XHYBk', $result->providerMessageId);
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === 'https://www.iprogsms.com/api/v1/sms_messages'
+            && $r->method() === 'POST'
+            // The token travels in the form body, never in the URL.
+            && ! str_contains($r->url(), 'test-token')
+            && $r['api_token'] === 'test-token'
+            && $r['phone_number'] === '639171234567'
+            && $r['message'] === 'TrackTour code: 123456.'
+            && ! isset($r['sms_provider']));
+    }
+
+    public function test_iprogsms_sends_the_chosen_route_when_configured(): void
+    {
+        config(['sms.iprogsms.token' => 'test-token', 'sms.iprogsms.sms_provider' => '1']);
+        Http::fake(['www.iprogsms.com/*' => Http::response(['status' => 200, 'message_id' => 'iSms-1'], 200)]);
+
+        $this->assertTrue((new IProgSmsProvider)->send('09171234567', 'x')->sent);
+        Http::assertSent(fn (HttpRequest $r) => $r['sms_provider'] === 1 || $r['sms_provider'] === '1');
+    }
+
+    public function test_iprogsms_errors_and_missing_setup_count_as_failures(): void
+    {
+        config(['sms.iprogsms.token' => 'test-token']);
+
+        Http::fakeSequence('www.iprogsms.com/*')
+            ->push(['status' => 500, 'message' => 'Invalid Token'], 200)
+            ->push(['status' => 'error', 'message' => 'Insufficient credits'], 422)
+            ->push('Bad gateway', 502);
+
+        $result = (new IProgSmsProvider)->send('09171234567', 'x');
+        $this->assertFalse($result->sent);
+        $this->assertSame('iProgSMS: Invalid Token', $result->error);
+        $this->assertSame('iProgSMS: Insufficient credits', (new IProgSmsProvider)->send('09171234567', 'x')->error);
+        $this->assertSame('iProgSMS: HTTP 502', (new IProgSmsProvider)->send('09171234567', 'x')->error);
+
+        config(['sms.iprogsms.token' => null]);
+        Http::fake();
+        $this->assertFalse((new IProgSmsProvider)->send('09171234567', 'x')->sent);
+        Http::assertNothingSent();
+    }
+
+    public function test_the_iprogsms_driver_is_used_when_chosen(): void
+    {
+        config(['sms.driver' => 'iprogsms']);
+        $this->app->forgetInstance(\App\Services\Sms\SmsProvider::class);
+
+        $this->assertInstanceOf(IProgSmsProvider::class, app(\App\Services\Sms\SmsProvider::class));
+        $this->assertSame('iprogsms', app(\App\Services\Sms\SmsProvider::class)->name());
     }
 
     public function test_the_log_driver_refuses_to_send_in_production(): void
