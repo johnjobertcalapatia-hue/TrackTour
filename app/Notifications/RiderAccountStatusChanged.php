@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Notifications\Channels\AppNotificationChannel;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -22,10 +23,11 @@ class RiderAccountStatusChanged extends Notification implements ShouldQueue
 
     public function via(object $notifiable): array
     {
-        return ['database'];
+        return [AppNotificationChannel::class];
     }
 
-    public function toArray(object $notifiable): array
+    /** @return array{type: string, title: string, message: string, data: array<string, mixed>} */
+    public function toApp(object $notifiable): array
     {
         $messages = [
             'approved' => 'Your rider application has been approved! You can now start accepting deliveries.',
@@ -35,10 +37,13 @@ class RiderAccountStatusChanged extends Notification implements ShouldQueue
         ];
 
         return [
+            'type' => 'rider_account_status',
             'title' => 'Rider Account '.ucfirst($this->status),
             'message' => ($messages[$this->status] ?? 'Your rider account status has been updated.').($this->remarks ? ' Reason: '.$this->remarks : ''),
-            'icon' => 'rider',
-            'type' => $this->status === 'approved' || $this->status === 'reactivated' ? 'success' : 'warning',
+            'data' => [
+                'status' => $this->status,
+                'tone' => in_array($this->status, ['approved', 'reactivated'], true) ? 'success' : 'warning',
+            ],
         ];
     }
 }
