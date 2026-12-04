@@ -38,6 +38,8 @@ class NewPasswordController extends Controller
                     'remember_token' => Str::random(60),
                 ])->save();
 
+                \App\Support\SignOutEverywhere::user($user);
+
                 event(new PasswordReset($user));
             }
         );

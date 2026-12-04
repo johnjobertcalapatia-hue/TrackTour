@@ -266,7 +266,8 @@ class AdminFoundationTest extends TestCase
 
     public function test_business_approval_records_audit_log(): void
     {
-        $business = $this->makeBusiness();
+        // Only a submitted application ('pending') can be approved (Stage 7 defect 5).
+        $business = $this->makeBusiness(status: 'pending');
 
         $this->actingAs($this->admin, 'sanctum')
             ->postJson("/api/admin/businesses/{$business->id}/approve")

@@ -244,8 +244,11 @@ class AuthApiTest extends TestCase
             'password' => 'WrongPassword!',
         ]);
 
+        // One generic answer on 'email' for unknown email and wrong password
+        // alike (no account enumeration, Stage 7 defect 1).
         $response->assertStatus(422)
-            ->assertJsonValidationErrors('password');
+            ->assertJsonValidationErrors(['email' => \App\Http\Requests\Auth\LoginRequest::FAILED_MESSAGE])
+            ->assertJsonMissingValidationErrors('password');
     }
 
     public function test_user_can_logout(): void

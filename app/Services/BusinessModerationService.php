@@ -7,7 +7,9 @@ use App\Models\ActivityLog;
 use App\Models\Business;
 use App\Models\BusinessDocument;
 use App\Models\BusinessStatusLog;
+use App\Models\RequiredDocument;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -19,6 +21,62 @@ class BusinessModerationService
 {
     public function __construct(private MunicipalScopeService $scope) {}
 
+    /**
+     * Statuses an approval may start from: a submitted application ('pending',
+     * which is also where an approved business goes after the owner edits it)
+     * and a suspended business being reinstated. A draft ('under_review', never
+     * submitted) or a rejected application (the owner must resubmit) cannot be
+     * approved directly.
+     */
+    public const APPROVABLE_STATUSES = ['pending', 'suspended'];
+
+    /**
+     * Document types the business's category requires today: required, active
+     * and not archived. A category with none configured requires nothing.
+     *
+     * @return Collection<int, RequiredDocument>
+     */
+    public function requiredDocuments(Business $business): Collection
+    {
+        if (! $business->business_category_id) {
+            return new Collection;
+        }
+
+        return RequiredDocument::query()
+            ->where('business_category_id', $business->business_category_id)
+            ->where('is_required', true)
+            ->active()
+            ->orderBy('sort_order')
+            ->get();
+    }
+
+    /**
+     * Required document types with no usable upload. With $verifiedOnly the
+     * upload must also be verified by the office (approval); without it any
+     * upload that was not sent back ('flagged') counts (submission).
+     *
+     * @return Collection<int, RequiredDocument>
+     */
+    public function missingRequiredDocuments(Business $business, bool $verifiedOnly): Collection
+    {
+        $required = $this->requiredDocuments($business);
+        if ($required->isEmpty()) {
+            return $required;
+        }
+
+        $covered = BusinessDocument::where('business_id', $business->id)
+            ->whereIn('required_document_id', $required->pluck('id'))
+            ->when(
+                $verifiedOnly,
+                fn ($q) => $q->where('verification_status', 'verified'),
+                fn ($q) => $q->where('verification_status', '!=', 'flagged'),
+            )
+            ->pluck('required_document_id')
+            ->unique();
+
+        return $required->reject(fn (RequiredDocument $doc) => $covered->contains($doc->id))->values();
+    }
+
     public function unverifiedDocumentCount(Business $business): int
     {
         return BusinessDocument::where('business_id', $business->id)
@@ -27,10 +85,29 @@ class BusinessModerationService
     }
 
     /**
-     * @throws ModerationException when any document is not yet verified.
+     * @throws ModerationException when the business was not submitted, a
+     *         required document is missing or unverified, or any uploaded
+     *         document is not yet verified.
      */
     public function approve(Business $business, User $actor, ?string $remarks = null): Business
     {
+        if (! in_array($business->status, self::APPROVABLE_STATUSES, true)) {
+            throw new ModerationException(match ($business->status) {
+                'under_review' => 'This application is still a draft. The owner must submit it for review before it can be approved.',
+                'approved' => 'This business is already approved.',
+                'rejected' => 'This application was rejected. The owner must correct it and submit it again before it can be approved.',
+                default => 'This business cannot be approved from its current status ('.$business->status.').',
+            });
+        }
+
+        $missing = $this->missingRequiredDocuments($business, verifiedOnly: true);
+        if ($missing->isNotEmpty()) {
+            throw new ModerationException(
+                'Every required document must be uploaded and approved first. Missing or not yet approved: '
+                .$missing->pluck('document_name')->implode(', ').'.'
+            );
+        }
+
         $unverified = $this->unverifiedDocumentCount($business);
         if ($unverified > 0) {
             throw new ModerationException(
@@ -89,7 +166,7 @@ class BusinessModerationService
             'business_document.reviewed',
             $this->scope->auditPrefix($actor).sprintf(
                 'Reviewed document "%s" for business "%s" → %s.',
-                $document->requiredDocument?->name ?? $document->id,
+                $document->requiredDocument?->document_name ?? $document->id,
                 $business->business_name,
                 $status
             ),

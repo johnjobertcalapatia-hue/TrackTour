@@ -9,7 +9,13 @@ import { Alert } from '@/shared/components/Alert'
 
 const resetPasswordSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  // Same policy as sign-up and the server (Password::defaults()).
+  password: z.string()
+    .min(8, 'Password must be at least 8 characters')
+    .regex(/[a-z]/, 'Password needs a lowercase letter')
+    .regex(/[A-Z]/, 'Password needs an uppercase letter')
+    .regex(/[0-9]/, 'Password needs a number')
+    .regex(/[^A-Za-z0-9]/, 'Password needs a symbol'),
   password_confirmation: z.string(),
 }).refine((d) => d.password === d.password_confirmation, {
   message: 'Passwords do not match',
@@ -29,7 +35,7 @@ export default function ResetPasswordPage() {
   const {
     register,
     handleSubmit,
-    formState: { isSubmitting },
+    formState: { isSubmitting, errors },
   } = useForm<ResetPasswordForm>({
     resolver: zodResolver(resetPasswordSchema),
     defaultValues: {
@@ -106,6 +112,7 @@ export default function ResetPasswordPage() {
               className="glass-input w-full px-4 py-3"
               placeholder="you@example.com"
             />
+            {errors.email?.message && <p className="mt-1 text-xs text-red-600">{errors.email.message}</p>}
           </div>
           <div>
             <label className="block text-sm font-medium text-ink mb-1">New Password</label>
@@ -113,8 +120,9 @@ export default function ResetPasswordPage() {
               type="password"
               {...register('password')}
               className="glass-input w-full px-4 py-3"
-              placeholder="Min 8 characters"
+              placeholder="8+ characters, upper and lower case, number, symbol"
             />
+            {errors.password?.message && <p className="mt-1 text-xs text-red-600">{errors.password.message}</p>}
           </div>
           <div>
             <label className="block text-sm font-medium text-ink mb-1">Confirm Password</label>
@@ -124,6 +132,7 @@ export default function ResetPasswordPage() {
               className="glass-input w-full px-4 py-3"
               placeholder="••••••••"
             />
+            {errors.password_confirmation?.message && <p className="mt-1 text-xs text-red-600">{errors.password_confirmation.message}</p>}
           </div>
           <button
             type="submit"

@@ -34,6 +34,19 @@ class TransportationService
         $this->routeService = $routeService;
     }
 
+    /** Most passengers each ride vehicle may carry (booking is refused above this). */
+    public const MAX_PASSENGERS = ['motorcycle' => 1, 'tricycle' => 3, 'car' => 4, 'van' => 8];
+
+    public static function maxPassengers(string $vehicleType): ?int
+    {
+        return self::MAX_PASSENGERS[$vehicleType] ?? null;
+    }
+
+    public static function capacityMessage(string $vehicleType, int $capacity): string
+    {
+        return 'A '.\App\Services\RideVehicles::LABELS[$vehicleType].' can carry at most '.$capacity.' passenger'.($capacity === 1 ? '' : 's').'.';
+    }
+
     public function getVehicleTypes(): array
     {
         // Base fare and per-km rate are set by the Tourism Office (Admin >
@@ -41,10 +54,10 @@ class TransportationService
         $fares = app(RideFareSettings::class)->all();
 
         $vehicles = [
-            ['slug' => 'motorcycle', 'name' => 'Motorcycle', 'max_passengers' => 1, 'icon' => 'motorcycle'],
-            ['slug' => 'tricycle', 'name' => 'Tricycle', 'max_passengers' => 3, 'icon' => 'tricycle'],
-            ['slug' => 'car', 'name' => 'Car', 'max_passengers' => 4, 'icon' => 'car'],
-            ['slug' => 'van', 'name' => 'Van', 'max_passengers' => 8, 'icon' => 'van'],
+            ['slug' => 'motorcycle', 'name' => 'Motorcycle', 'max_passengers' => self::MAX_PASSENGERS['motorcycle'], 'icon' => 'motorcycle'],
+            ['slug' => 'tricycle', 'name' => 'Tricycle', 'max_passengers' => self::MAX_PASSENGERS['tricycle'], 'icon' => 'tricycle'],
+            ['slug' => 'car', 'name' => 'Car', 'max_passengers' => self::MAX_PASSENGERS['car'], 'icon' => 'car'],
+            ['slug' => 'van', 'name' => 'Van', 'max_passengers' => self::MAX_PASSENGERS['van'], 'icon' => 'van'],
         ];
 
         return array_map(fn (array $v) => $v + [
@@ -395,6 +408,14 @@ class TransportationService
 
         $vehicleType = $data['vehicle_type'] ?? 'motorcycle';
         $passengerCount = (int) ($data['passenger_count'] ?? 1);
+
+        // Capacity is enforced here too, so no caller can book past it.
+        $capacity = self::maxPassengers((string) $vehicleType);
+        if ($capacity !== null && ($passengerCount < 1 || $passengerCount > $capacity)) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'passenger_count' => self::capacityMessage((string) $vehicleType, $capacity),
+            ]);
+        }
 
         // The server is the fare authority (spec §64): re-derive fare, distance
         // and duration from the canonical coordinates + vehicle type, ignoring

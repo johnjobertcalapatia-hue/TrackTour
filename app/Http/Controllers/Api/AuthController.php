@@ -389,7 +389,8 @@ class AuthController extends Controller
         $request->validate([
             'token' => 'required',
             'email' => 'required|email',
-            'password' => 'required|min:8|confirmed',
+            // Same strength policy as registration (AppServiceProvider Password::defaults()).
+            'password' => ['required', 'confirmed', \Illuminate\Validation\Rules\Password::defaults()],
         ]);
 
         $record = \DB::table('password_resets')
@@ -420,6 +421,10 @@ class AuthController extends Controller
         ])->save();
 
         \DB::table('password_resets')->where('email', $request->email)->delete();
+
+        // Sign the account out everywhere: a token or session issued with the
+        // old password must not survive the reset.
+        \App\Support\SignOutEverywhere::user($user);
 
         return $this->successResponse(null, 'Password has been reset successfully.');
     }

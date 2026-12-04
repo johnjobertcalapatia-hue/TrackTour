@@ -26,7 +26,14 @@ class BookTransportRequest extends FormRequest
                     $fail('No registered ride-hailing rider uses this vehicle type yet. Please choose another vehicle.');
                 }
             }],
-            'passenger_count' => ['required', 'integer', 'min:1', 'max:8'],
+            // Per-vehicle capacity: motorcycle 1, tricycle 3, car 4, van 8.
+            'passenger_count' => ['required', 'integer', 'min:1', 'max:8', function (string $attribute, mixed $value, \Closure $fail) {
+                $vehicle = (string) $this->input('vehicle_type');
+                $capacity = \App\Services\TransportationService::maxPassengers($vehicle);
+                if ($capacity !== null && is_numeric($value) && (int) $value > $capacity) {
+                    $fail(\App\Services\TransportationService::capacityMessage($vehicle, $capacity));
+                }
+            }],
             'fare' => ['sometimes', 'numeric', 'min:0'],
             'distance_km' => ['sometimes', 'numeric', 'min:0'],
             'duration_min' => ['sometimes', 'integer', 'min:1'],

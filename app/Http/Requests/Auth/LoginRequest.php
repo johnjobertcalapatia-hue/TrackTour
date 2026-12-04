@@ -16,6 +16,12 @@ class LoginRequest extends FormRequest
     private const MAX_ATTEMPTS = 5;
     private const LOCKOUT_MINUTES = 15;
 
+    /** The only message a failed email/password check returns (no account enumeration). */
+    public const FAILED_MESSAGE = 'The email or password is incorrect.';
+
+    /** bcrypt of a random, discarded value: checked when the email has no account. */
+    private const TIMING_HASH = '$2y$12$NLvNNSpNuURzqRGqxYlgyOtnVKOpVYjP9sqT8iI8yK14ED0kJf2pW';
+
     public function authorize(): bool
     {
         return true;
@@ -47,22 +53,28 @@ class LoginRequest extends FormRequest
 
         $user = User::where('email', $this->string('email'))->first();
 
-        if (! $user) {
-            $this->recordFailedAttempt();
-            $this->recordIncident('login_failed', 'Failed login: no account for this email', 'No account found with this email address.');
+        // One answer for "no such account" and "wrong password", so the login
+        // form cannot be used to find out which emails have accounts. An
+        // unknown email still pays for one bcrypt check (similar timing), and
+        // every failure counts toward the same per-email+IP throttle.
+        $passwordOk = Hash::check($this->string('password'), $user?->password ?? self::TIMING_HASH);
+
+        if (! $user || ! $passwordOk) {
+            RateLimiter::hit($this->throttleKey(), self::LOCKOUT_MINUTES * 60);
+
+            if (! $user) {
+                $this->recordIncident('login_failed', 'Failed login: no account for this email', 'No account found with this email address.');
+            } else {
+                $this->recordFailedAttempt();
+                $this->recordIncident('login_failed', 'Failed login: wrong password', 'Incorrect password.', $user);
+            }
+
             throw ValidationException::withMessages([
-                'email' => 'No account found with this email address.',
+                'email' => self::FAILED_MESSAGE,
             ]);
         }
 
-        if (! Hash::check($this->string('password'), $user->password)) {
-            $this->recordFailedAttempt();
-            $this->recordIncident('login_failed', 'Failed login: wrong password', 'Incorrect password.', $user);
-            throw ValidationException::withMessages([
-                'password' => 'Incorrect password. Please try again.',
-            ]);
-        }
-
+        RateLimiter::clear($this->throttleKey());
         $this->clearFailedAttempts();
     }
 
@@ -75,7 +87,7 @@ class LoginRequest extends FormRequest
             $this->recordIncident('login_blocked', 'Login attempt on a locked account', 'The account is locked after too many failed logins.', $user);
 
             throw ValidationException::withMessages([
-                'email' => 'Account is locked. Try again in ' . ceil($seconds / 60) . ' minute(s).',
+                'email' => self::tooManyAttemptsMessage((int) ceil($seconds / 60)),
             ]);
         }
 
@@ -143,11 +155,19 @@ class LoginRequest extends FormRequest
         $seconds = RateLimiter::availableIn($this->throttleKey());
 
         throw ValidationException::withMessages([
-            'email' => trans('auth.throttle', [
-                'seconds' => $seconds,
-                'minutes' => ceil($seconds / 60),
-            ]),
+            'email' => self::tooManyAttemptsMessage((int) ceil($seconds / 60)),
         ]);
+    }
+
+    /**
+     * Same text for a throttled email+IP and for a locked account, so the lock
+     * does not reveal that the email has an account.
+     */
+    public static function tooManyAttemptsMessage(int $minutes): string
+    {
+        $minutes = max(1, $minutes);
+
+        return 'Too many failed login attempts. Try again in '.$minutes.' minute'.($minutes === 1 ? '' : 's').'.';
     }
 
     public function throttleKey(): string

@@ -233,7 +233,8 @@ class MunicipalAdminTest extends TestCase
     public function test_business_approval_requires_verified_documents_then_succeeds(): void
     {
         $owner = $this->user(User::ROLE_BUSINESS_OWNER, $this->gloria);
-        $business = $this->business($owner, $this->gloria, 'under_review');
+        // Submitted by the owner ('pending'); a draft can never be approved (Stage 7 defect 5).
+        $business = $this->business($owner, $this->gloria, 'pending');
         $document = BusinessDocument::create([
             'business_id' => $business->id,
             'file_path' => 'businesses/documents/permit.pdf',
@@ -243,7 +244,7 @@ class MunicipalAdminTest extends TestCase
         $this->actingAs($this->gloriaOfficer, 'sanctum')
             ->postJson("/api/municipal/businesses/{$business->id}/approve")
             ->assertStatus(422);
-        $this->assertSame('under_review', $business->fresh()->status);
+        $this->assertSame('pending', $business->fresh()->status);
 
         $this->actingAs($this->gloriaOfficer, 'sanctum')
             ->putJson("/api/municipal/businesses/{$business->id}/documents/{$document->id}/review", ['verification_status' => 'verified'])

@@ -242,6 +242,9 @@ class AdminUserController extends Controller
 
         $user->update(['password' => Hash::make($request->password)]);
 
+        // A reset password ends the account's existing sessions and API tokens.
+        \App\Support\SignOutEverywhere::user($user);
+
         ActivityLog::record('user.password_reset', sprintf('Reset password for %s.', $user->email), $user);
 
         return $this->successResponse(null, 'Password reset successfully.');

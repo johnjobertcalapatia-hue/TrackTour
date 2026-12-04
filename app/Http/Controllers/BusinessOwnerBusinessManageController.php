@@ -338,7 +338,12 @@ class BusinessOwnerBusinessManageController extends Controller
 
         $requiredDoc = \App\Models\RequiredDocument::find($validated['required_document_id']);
 
-        if ($requiredDoc?->is_expirable && empty($validated['expiration_date'])) {
+        // Only document types of this business's own category can be uploaded.
+        if (! $requiredDoc || (int) $requiredDoc->business_category_id !== (int) $business->business_category_id) {
+            return $this->errorResponse('This document type does not belong to this business category.', 422);
+        }
+
+        if ($requiredDoc->has_expiration && empty($validated['expiration_date'])) {
             return $this->errorResponse('An expiration date is required for this document type.', 422);
         }
 
@@ -750,6 +755,16 @@ class BusinessOwnerBusinessManageController extends Controller
                 'Cannot submit: ' . $flaggedDocs->count() . ' document(s) flagged for data mismatch' .
                 ($names ? ' (' . $names . ')' : '') .
                 '. Please upload correct documents or wait for admin review.',
+                422
+            );
+        }
+
+        // Every document the category requires must be uploaded (and not sent
+        // back by the office) before the application can be submitted.
+        $missing = app(\App\Services\BusinessModerationService::class)->missingRequiredDocuments($business, verifiedOnly: false);
+        if ($missing->isNotEmpty()) {
+            return $this->errorResponse(
+                'Upload every required document before submitting. Missing: '.$missing->pluck('document_name')->implode(', ').'.',
                 422
             );
         }

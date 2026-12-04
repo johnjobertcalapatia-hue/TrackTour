@@ -97,7 +97,7 @@ Route::get('/email/verification-link/{id}/{hash}', [AuthController::class, 'veri
     ->middleware('throttle:6,1')
     ->name('api.tourist-email-verification.verify');
 Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:3,5');
-Route::post('/reset-password', [AuthController::class, 'resetPassword']);
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
 // Every self-registration (tourist, business owner, rider) first proves the
 // email with this code; /register creates nothing without it.
 // Each sign-up step has its own throttle key (3rd argument): without one, every
