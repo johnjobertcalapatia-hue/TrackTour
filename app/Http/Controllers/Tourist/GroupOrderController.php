@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Tourist;
 use App\Http\Controllers\Controller;
 use App\Models\GroupCheckout;
 use App\Services\GroupOrderService;
+use App\Services\TouristOrderPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -12,8 +13,10 @@ use InvalidArgumentException;
 
 class GroupOrderController extends Controller
 {
-    public function __construct(private GroupOrderService $groupOrderService)
-    {
+    public function __construct(
+        private GroupOrderService $groupOrderService,
+        private TouristOrderPresenter $presenter,
+    ) {
     }
 
     /**
@@ -78,8 +81,10 @@ class GroupOrderController extends Controller
             return $this->errorResponse($exception->getMessage(), 422);
         }
 
+        // Allowlisted like show(): the raw models carried the rider's and the
+        // restaurants' private records (security review Phase 1.1, 2026-12-04).
         return $this->createdResponse([
-            'group_order' => $group->load('orders.items.business', 'orders.business', 'delivery.rider.profile'),
+            'group_order' => $this->presenter->groupCheckout($group),
         ], 'Group order placed successfully.');
     }
 
@@ -89,19 +94,18 @@ class GroupOrderController extends Controller
      */
     public function show(Request $request, int $id): JsonResponse
     {
-        $group = GroupCheckout::with([
-            'orders.items.offering',
-            'orders.items.business',
-            'orders.business',
-            'orders.delivery.rider.profile',
-            'delivery.rider.profile',
-            'payments',
-        ])->findOrFail($id);
+        $group = GroupCheckout::findOrFail($id);
 
-        if ($group->user_id && $group->user_id !== Auth::id()) {
+        // Only the customer who placed it. A group without an owner (user_id is
+        // nulled when the account is deleted) used to skip this check and was
+        // readable by any tourist; now it needs the customer's own e-mail, and
+        // a blank e-mail never matches (security review Phase 1.1, 2026-12-04).
+        if (! TouristOrderPresenter::isOwner($group->user_id, $group->customer_email, Auth::user())) {
             abort(403);
         }
 
-        return $this->successResponse(['group_order' => $group]);
+        // Nothing is serialized raw: no rider profile, restaurant registration,
+        // payment-provider rows, refund internals, rider pay or proof paths.
+        return $this->successResponse(['group_order' => $this->presenter->groupCheckout($group)]);
     }
 }
