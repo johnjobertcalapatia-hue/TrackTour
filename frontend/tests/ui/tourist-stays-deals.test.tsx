@@ -16,7 +16,7 @@ const STAYS = [
   { id: 10, name: 'Hilltop Homestay', cover_photo: null, logo: null, category: 'Homestay', municipality: 'Bansud', address: null, price_range: null, rating: null, reviews_count: 0, accepts_reservation: false, is_open: true },
 ]
 const PROMOS = [
-  { id: 1, name: 'Weekend Stay 20% Off', description: 'Fri–Sun nights', type: 'percentage', value: 20, min_order: null, code: 'STAY20', end_date: '2026-11-30T00:00:00+08:00', business: { id: 9, name: 'Bansud Bay Resort', cover_photo: null, category: 'Resort', municipality: 'Bansud', kind: 'stay' } },
+  { id: 1, name: 'Weekend Stay 20% Off', description: 'Fri–Sun nights', type: 'percentage', value: 20, min_order: null, code: 'STAY20', end_date: '2026-11-30T16:00:00+08:00', business: { id: 9, name: 'Bansud Bay Resort', cover_photo: null, category: 'Resort', municipality: 'Bansud', kind: 'stay' } },
   { id: 2, name: 'Guided Trek Discount', description: null, type: 'fixed', value: 100, min_order: null, code: null, end_date: null, business: { id: 30, name: 'Tigbao Falls', cover_photo: null, category: 'Tourist Attraction', municipality: 'Bansud', kind: 'attraction' } },
 ]
 
