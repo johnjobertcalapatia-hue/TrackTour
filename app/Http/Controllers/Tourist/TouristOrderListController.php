@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tourist;
 
+use App\Services\TouristOrderPresenter;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -53,7 +54,7 @@ class TouristOrderListController extends Controller
 
         $orders = Order::query()
             ->where('order_type', '!=', 'transport')
-            ->where(fn ($q) => $q->where('user_id', $user->id)->orWhere('customer_email', $user->email))
+            ->tap(fn ($q) => TouristOrderPresenter::whereOwnedBy($q, $user))
             ->with([
                 'business:id,business_name,latitude,longitude',
                 'items.offering:id,business_id,image,price,is_available,status',

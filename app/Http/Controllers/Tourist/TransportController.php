@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tourist;
 
+use App\Services\TouristOrderPresenter;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tourist\BookTransportRequest;
 use App\Http\Requests\Tourist\RateTransportRequest;
@@ -19,10 +20,23 @@ class TransportController extends Controller
 {
     public function __construct(protected TransportationService $transport) {}
 
+    /**
+     * The signed-in tourist's own ride, or 404. Ownership is user_id when set;
+     * an ownerless ride by its trimmed, case-insensitive customer e-mail; a
+     * blank e-mail never matches (security review 2026-12-04: e-mail alone let
+     * whoever took over an address read and act on another account's rides).
+     */
+    private function ownedTrip(Request $request, int $id): Order
+    {
+        return TouristOrderPresenter::whereOwnedBy(Order::query(), $request->user())
+            ->where('order_type', 'transport')
+            ->findOrFail($id);
+    }
+
     public function index()
     {
         $user = request()->user();
-        $trips = Order::where('customer_email', $user->email)
+        $trips = TouristOrderPresenter::whereOwnedBy(Order::query(), $user)
             ->where('order_type', 'transport')
             ->latest()
             ->paginate(20);
@@ -53,9 +67,7 @@ class TransportController extends Controller
 
     public function tripStatus(Request $request, int $id): JsonResponse
     {
-        $trip = Order::where('customer_email', $request->user()->email)
-            ->where('order_type', 'transport')
-            ->findOrFail($id);
+        $trip = $this->ownedTrip($request, $id);
 
         $ride = $this->transport->getRideStatus($trip);
         $delivery = $ride['delivery'];
@@ -214,7 +226,7 @@ class TransportController extends Controller
             'destination_lat' => ['required', 'numeric', 'between:-90,90'],
             'destination_lng' => ['required', 'numeric', 'between:-180,180'],
         ]);
-        $trip = Order::where('customer_email', $request->user()->email)->where('order_type', 'transport')->findOrFail($id);
+        $trip = $this->ownedTrip($request, $id);
 
         try {
             $preview = app(\App\Services\RideDestinationChangeService::class)->preview($trip, [
@@ -240,7 +252,7 @@ class TransportController extends Controller
             'quote_token' => ['required', 'string'],
             'idempotency_key' => ['required', 'string', 'min:8', 'max:64'],
         ]);
-        $trip = Order::where('customer_email', $request->user()->email)->where('order_type', 'transport')->findOrFail($id);
+        $trip = $this->ownedTrip($request, $id);
 
         try {
             $result = app(\App\Services\RideDestinationChangeService::class)
@@ -258,9 +270,7 @@ class TransportController extends Controller
 
     public function cancelTrip(Request $request, int $id): JsonResponse
     {
-        $trip = Order::where('customer_email', $request->user()->email)
-            ->where('order_type', 'transport')
-            ->findOrFail($id);
+        $trip = $this->ownedTrip($request, $id);
 
         $current = $this->transport->getRideStatus($trip)['ride_status'];
 
@@ -294,9 +304,7 @@ class TransportController extends Controller
             'tags.*' => ['string', 'distinct', Rule::in(TransportationService::RATING_TAGS)],
         ]);
 
-        $trip = Order::where('customer_email', $request->user()->email)
-            ->where('order_type', 'transport')
-            ->findOrFail($id);
+        $trip = $this->ownedTrip($request, $id);
 
         if ($trip->status !== 'completed') {
             return $this->errorResponse('You can only rate completed rides.', 422);
@@ -413,7 +421,7 @@ class TransportController extends Controller
 
     public function tracking(Order $order)
     {
-        if ($order->customer_email !== Auth::user()->email) {
+        if (! TouristOrderPresenter::isOwner($order->user_id, $order->customer_email, Auth::user())) {
             abort(403);
         }
 
@@ -458,7 +466,7 @@ class TransportController extends Controller
 
     public function cancel(Request $request, Order $order)
     {
-        if ($order->customer_email !== Auth::user()->email) {
+        if (! TouristOrderPresenter::isOwner($order->user_id, $order->customer_email, Auth::user())) {
             abort(403);
         }
 
@@ -470,7 +478,7 @@ class TransportController extends Controller
 
     public function rate(RateTransportRequest $request, Order $order): JsonResponse
     {
-        if ($order->customer_email !== Auth::user()->email) {
+        if (! TouristOrderPresenter::isOwner($order->user_id, $order->customer_email, Auth::user())) {
             abort(403);
         }
 

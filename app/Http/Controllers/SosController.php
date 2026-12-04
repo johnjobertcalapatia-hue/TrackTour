@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\TouristOrderPresenter;
 use App\Exceptions\SosException;
 use App\Models\Delivery;
 use App\Models\Order;
@@ -44,7 +45,7 @@ class SosController extends Controller
     public function touristRaise(Request $request, int $id): JsonResponse
     {
         $data = $this->location($request);
-        $trip = Order::where('customer_email', $request->user()->email)->where('order_type', 'transport')->findOrFail($id);
+        $trip = TouristOrderPresenter::whereOwnedBy(Order::query(), $request->user())->where('order_type', 'transport')->findOrFail($id);
         try {
             [$alert, $created] = $this->sos->raiseForRide($request->user(), $trip, $data, $data['message'] ?? null);
         } catch (SosException $e) {
@@ -57,7 +58,7 @@ class SosController extends Controller
     /** POST /tourist/transport/trip/{id}/sos/safe */
     public function touristSafe(Request $request, int $id): JsonResponse
     {
-        $trip = Order::where('customer_email', $request->user()->email)->where('order_type', 'transport')->findOrFail($id);
+        $trip = TouristOrderPresenter::whereOwnedBy(Order::query(), $request->user())->where('order_type', 'transport')->findOrFail($id);
         $alert = $this->sos->latestFor($request->user(), $trip->delivery()->value('id'));
 
         return $this->safe($request, $alert);

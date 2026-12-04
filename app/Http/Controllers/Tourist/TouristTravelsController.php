@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tourist;
 
+use App\Services\TouristOrderPresenter;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Municipality;
@@ -28,7 +29,7 @@ class TouristTravelsController extends Controller
     public function __invoke(Request $request, MunicipalityLocator $locator): JsonResponse
     {
         $user = $request->user();
-        $owns = fn ($q) => $q->where(fn ($q) => $q->where('user_id', $user->id)->orWhere('customer_email', $user->email));
+        $owns = fn ($q) => TouristOrderPresenter::whereOwnedBy($q, $user);
 
         /** @var array<int, array{municipality: Municipality, food: int, stays: int, trips: int, last: ?\Carbon\CarbonInterface}> $visits */
         $visits = [];

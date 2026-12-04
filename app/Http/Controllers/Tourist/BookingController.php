@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tourist;
 
+use App\Services\TouristOrderPresenter;
 use App\Enums\DiscoveryGroup;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tourist\CreateBookingRequest;
@@ -59,8 +60,8 @@ class BookingController extends Controller
 
     public function detail(Request $request, int $id)
     {
-        $booking = Booking::with('business')
-            ->where('customer_email', Auth::user()->email)
+        $booking = TouristOrderPresenter::whereOwnedBy(Booking::query(), Auth::user())
+            ->with('business')
             ->findOrFail($id);
 
         return $this->successResponse(compact('booking'));
@@ -77,15 +78,16 @@ class BookingController extends Controller
         $booking = Booking::create([
             'booking_number' => 'BK-'.strtoupper(uniqid()),
             'business_id' => $business->id,
+            'user_id' => Auth::id(),
             'customer_name' => $validated['customer_name'],
             'customer_email' => Auth::user()->email,
-            'customer_phone' => $validated['customer_phone'],
+            'customer_phone' => $validated['customer_phone'] ?? null,
             'booking_type' => $validated['booking_type'],
             'status' => 'pending',
             'check_in_date' => $validated['check_in_date'],
             'check_out_date' => $validated['check_out_date'],
             'guests' => $validated['guests'],
-            'notes' => $validated['notes'],
+            'notes' => $validated['notes'] ?? null,
         ]);
 
         if ($request->expectsJson()) {
@@ -100,7 +102,7 @@ class BookingController extends Controller
 
     public function cancel(Request $request, int $id)
     {
-        $booking = Booking::where('customer_email', Auth::user()->email)->findOrFail($id);
+        $booking = TouristOrderPresenter::whereOwnedBy(Booking::query(), Auth::user())->findOrFail($id);
 
         $cancellableStatuses = ['pending', 'confirmed'];
 

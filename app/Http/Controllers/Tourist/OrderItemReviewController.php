@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tourist;
 
+use App\Services\TouristOrderPresenter;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -31,7 +32,7 @@ class OrderItemReviewController extends Controller
     public function store(Request $request, Order $order, OrderItem $item): JsonResponse
     {
         $user = $request->user();
-        if (($order->user_id && $order->user_id !== $user->id) || (! $order->user_id && $order->customer_email !== $user->email)) {
+        if (! TouristOrderPresenter::isOwner($order->user_id, $order->customer_email, $user)) {
             abort(403);
         }
         if ((int) $item->order_id !== (int) $order->id) {
