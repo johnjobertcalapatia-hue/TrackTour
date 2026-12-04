@@ -2,7 +2,6 @@
 
 use App\Console\Commands\AdvancePreparationOrders;
 use App\Console\Commands\AutoCancelUndeliveredOrder;
-use App\Console\Commands\CheckExpiredDocuments;
 use App\Console\Commands\CleanupRiderLocations;
 use App\Console\Commands\DispatchScheduledDeliveries;
 use App\Console\Commands\ProcessDispatchOfferTimeouts;
@@ -32,10 +31,18 @@ Schedule::command(\App\Console\Commands\PruneTouristLocations::class)
     ->onOneServer()
     ->description('Clear tourist shared locations older than an hour');
 
-Schedule::command(CheckExpiredDocuments::class)
-    ->everySixHours()
-    ->onOneServer()
-    ->description('Suspend businesses with expired documents and reinstate renewed ones');
+// documents:check-expired is deliberately NOT scheduled (security review,
+// 2026-12-03). Do not schedule it again until the command is redesigned and
+// its activation is separately approved:
+// - It reads required_documents.is_expirable, which the 2026-07-23 document
+//   restructure renamed to has_expiration, so today it matches nothing.
+//   Correcting that column alone would switch suspensions on everywhere.
+// - reinstateRenewed() re-approves EVERY suspended business whose expirable
+//   documents are current, including businesses the Tourism Office suspended
+//   by hand, silently undoing those manual suspensions.
+// - A missing expiry date counts as expired, and there is no dry run,
+//   warning, grace period or notice to the owner or the office.
+// The command class itself is unchanged; running it by hand is just as unsafe.
 
 // Never auto-cancel: orders that never find a rider wait indefinitely by
 // decision (the former AutoRejectWaitingOrder 10-minute auto-reject was

@@ -7,10 +7,12 @@ use App\Events\DeliveryStatusChanged;
 use App\Http\Controllers\Controller;
 use App\Models\Business;
 use App\Models\BusinessCategory;
+use App\Models\Delivery;
 use App\Models\Offering;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Review;
+use App\Models\User;
 use App\Services\OrderService;
 use App\Services\OrderRefundService;
 use App\Services\DeliveryFeeService;
@@ -20,6 +22,7 @@ use App\Services\NearestRiderService;
 use App\Services\TouristService;
 use Illuminate\Http\Request;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -483,11 +486,25 @@ class FoodController extends Controller
 
     public function orderStatus(Request $request, Order $order)
     {
-        if ($order->user_id && $order->user_id !== Auth::id()) {
+        // Only the signed-in customer who placed the order may read it. An
+        // order without an owner (user_id null) used to skip this check and
+        // was readable by any tourist (security review, 2026-12-03).
+        if (! $this->isOrderCustomer($order)) {
             abort(403);
         }
 
-        $order->load('items.offering', 'items.business', 'business', 'delivery.rider.profile');
+        // Food orders only (the two types checkout creates). Rides have their
+        // own status endpoint (TransportController::tripStatus), which never
+        // shows the rider's contact details; answering rides here bypassed
+        // that. Any other type gets the same 404 (security review, 2026-12-03).
+        if (! in_array($order->order_type, self::FOOD_ORDER_TYPES, true)) {
+            return $this->notFoundResponse('Order not found.');
+        }
+
+        // Nothing below is serialized raw: the response is built from the
+        // customer-facing allowlists further down (customerOrderData() and
+        // friends). The rider is never loaded as a model here.
+        $order->load('items.offering', 'items.business', 'business', 'delivery');
         $delivery = $order->activeDelivery();
         $pickupSequence = app(\App\Services\PickupSequenceService::class);
         $canonicalStops = collect();
@@ -569,22 +586,24 @@ class FoodController extends Controller
             && $canonicalStops->every(fn ($stop) => $pickupSequence->stopConfirmed($delivery, $stop))
             && in_array($delivery->status->value ?? $delivery->status, $deliveryRouteActiveStatuses, true);
 
-        $dispatchLogs = null;
+        // No dispatch logs: they carried every offered rider's full profile,
+        // and the customer app never read them (security review, 2026-12-03).
         $riderLocation = null;
-        if ($delivery) {
-            $dispatchLogs = $delivery->dispatchLogs()
-                ->with('rider.profile')
-                ->latest()
-                ->get();
-
-            if ($delivery->rider_id) {
-                $riderLocation = \App\Models\RiderLocation::where('rider_id', $delivery->rider_id)
-                    ->latest('recorded_at')
-                    ->first();
-            }
+        if ($delivery?->rider_id) {
+            $riderLocation = \App\Models\RiderLocation::where('rider_id', $delivery->rider_id)
+                ->latest('recorded_at')
+                ->first();
         }
 
-        $data = compact('order', 'delivery', 'dispatchLogs');
+        $deliveryData = $delivery ? $this->customerDeliveryData($delivery) : null;
+
+        $data = [
+            // order.delivery is the order's own trip, the same one as the
+            // top-level delivery; a group checkout's other restaurant orders
+            // have none of their own and reach it through the group (null).
+            'order' => $this->customerOrderData($order, $order->delivery ? $deliveryData : null),
+            'delivery' => $deliveryData,
+        ];
         $data['pickup_stops'] = $pickupStops;
         $data['delivery_route_active'] = $deliveryRouteActive;
         $data['rider_location'] = $riderLocation ? [
@@ -597,10 +616,142 @@ class FoodController extends Controller
         return $this->successResponse($data);
     }
 
+    /** Order types a food checkout creates (FoodController::placeOrder, GroupOrderService). */
+    private const FOOD_ORDER_TYPES = ['delivery', 'pickup'];
+
+    /**
+     * The signed-in user placed this order. Orders placed before orders.user_id
+     * existed (2026-08-26, never backfilled) have none; for those the order's
+     * customer e-mail must be the user's, the rule the tourist order list and
+     * OrderItemReviewController already apply. An order with neither belongs
+     * to nobody and is refused (security review, 2026-12-03).
+     */
+    private function isOrderCustomer(Order $order): bool
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            return false;
+        }
+
+        if ($order->user_id !== null) {
+            return (int) $order->user_id === (int) $user->getAuthIdentifier();
+        }
+
+        $orderEmail = mb_strtolower(trim((string) $order->customer_email));
+
+        return $orderEmail !== '' && $orderEmail === mb_strtolower(trim((string) $user->email));
+    }
+
+    /**
+     * A food order, which the cancel, cancel-item, rate and confirm-delivery
+     * actions handle. Rides have their own (TransportController::cancelTrip,
+     * ::rate); any other type is not handled at all. Callers check ownership
+     * first, so nobody learns another customer's order type (security finding,
+     * 2026-12-04).
+     */
+    private function isFoodOrder(Order $order): bool
+    {
+        return in_array($order->order_type, self::FOOD_ORDER_TYPES, true);
+    }
+
+    /*
+     * What the customer's order-status page may see (security review,
+     * 2026-12-03). Raw models leaked the rider's and every offered rider's
+     * mobile and GCash numbers, e-mail and home address, the restaurant's TIN,
+     * DTI/SEC number, capital and owner, and the rider's commission, cash and
+     * dispatch internals. Add a field here only when the customer app needs it.
+     */
+    private const CUSTOMER_ORDER_FIELDS = [
+        'id', 'order_number', 'business_id', 'group_order_id', 'order_type', 'delivery_speed',
+        'status', 'payment_method', 'payment_status',
+        'subtotal', 'delivery_fee', 'rider_tip', 'discount', 'system_fee', 'total',
+        'paid_amount', 'refunded_amount', 'refund_status', 'refund_amount', 'refund_requested_at', 'refunded_at',
+        'delivery_address', 'delivery_latitude', 'delivery_longitude', 'notes',
+        'rating', 'review', 'delivery_rating', 'rating_tags',
+        'cancellation_reason', 'cancelled_at', 'accepted_at', 'completed_at', 'created_at', 'updated_at',
+    ];
+
+    private const CUSTOMER_ORDER_ITEM_FIELDS = [
+        'id', 'order_id', 'business_id', 'offering_id', 'product_name', 'quantity',
+        'unit_price', 'original_unit_price', 'sale_label', 'subtotal', 'notes', 'status', 'ready_at',
+        'cancelled_quantity', 'cancellation_reason', 'cancelled_at', 'rejection_reason',
+    ];
+
+    private const CUSTOMER_OFFERING_FIELDS = ['id', 'name', 'image', 'images'];
+
+    /** The restaurant as the status page shows it: name and pickup location. */
+    private const CUSTOMER_BUSINESS_FIELDS = ['id', 'business_name', 'name', 'address', 'latitude', 'longitude'];
+
+    private const CUSTOMER_DELIVERY_FIELDS = [
+        'id', 'status', 'dispatch_status',
+        'pickup_address', 'pickup_latitude', 'pickup_longitude',
+        'delivery_address', 'delivery_latitude', 'delivery_longitude',
+        'assigned_at', 'picked_up_at', 'delivered_at',
+    ];
+
+    /**
+     * @param  array<string, mixed>|null  $deliveryData  customerDeliveryData() of the order's own trip
+     * @return array<string, mixed>
+     */
+    private function customerOrderData(Order $order, ?array $deliveryData): array
+    {
+        $data = Arr::only($order->attributesToArray(), self::CUSTOMER_ORDER_FIELDS);
+        $data['business'] = $this->customerBusinessData($order->business);
+        $data['items'] = $order->items->map(function (OrderItem $item) {
+            $itemData = Arr::only($item->attributesToArray(), self::CUSTOMER_ORDER_ITEM_FIELDS);
+            $itemData['business'] = $this->customerBusinessData($item->business);
+            $itemData['offering'] = $item->offering
+                ? Arr::only($item->offering->attributesToArray(), self::CUSTOMER_OFFERING_FIELDS)
+                : null;
+
+            return $itemData;
+        })->values()->all();
+        $data['delivery'] = $deliveryData;
+
+        return $data;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function customerBusinessData(?Business $business): ?array
+    {
+        return $business ? Arr::only($business->attributesToArray(), self::CUSTOMER_BUSINESS_FIELDS) : null;
+    }
+
+    /**
+     * The trip as its customer sees it, with the rider reduced to the approved
+     * id and name: never a serialized User or UserProfile.
+     *
+     * @return array<string, mixed>
+     */
+    private function customerDeliveryData(Delivery $delivery): array
+    {
+        $data = Arr::only($delivery->attributesToArray(), self::CUSTOMER_DELIVERY_FIELDS);
+        $data['rider'] = $this->customerRiderSummary($delivery->rider_id ? (int) $delivery->rider_id : null);
+
+        return $data;
+    }
+
+    /**
+     * @return array{id: int, name: string|null}|null
+     */
+    private function customerRiderSummary(?int $riderId): ?array
+    {
+        if ($riderId === null) {
+            return null;
+        }
+
+        $rider = User::query()->select(['id', 'name'])->find($riderId);
+
+        return $rider ? ['id' => (int) $rider->id, 'name' => $rider->name] : null;
+    }
+
     public function cancelOrder(Request $request, Order $order)
     {
-        if ($order->user_id && $order->user_id !== Auth::id()) {
+        if (! $this->isOrderCustomer($order)) {
             abort(403);
+        }
+        if (! $this->isFoodOrder($order)) {
+            return $this->notFoundResponse('Order not found.');
         }
 
         $cancellableStatuses = ['pending_payment', 'waiting_restaurant'];
@@ -705,8 +856,11 @@ class FoodController extends Controller
      */
     public function cancelItem(Request $request, Order $order)
     {
-        if ($order->user_id && $order->user_id !== Auth::id()) {
+        if (! $this->isOrderCustomer($order)) {
             abort(403);
+        }
+        if (! $this->isFoodOrder($order)) {
+            return $this->notFoundResponse('Order not found.');
         }
 
         $validated = $request->validate([
@@ -743,8 +897,11 @@ class FoodController extends Controller
 
     public function rateOrder(Request $request, Order $order)
     {
-        if ($order->user_id && $order->user_id !== Auth::id()) {
+        if (! $this->isOrderCustomer($order)) {
             abort(403);
+        }
+        if (! $this->isFoodOrder($order)) {
+            return $this->notFoundResponse('Order not found.');
         }
 
         if (! in_array($order->status, ['delivered', 'completed'], true)) {
@@ -812,8 +969,11 @@ class FoodController extends Controller
      */
     public function confirmDelivery(Request $request, Order $order): JsonResponse
     {
-        if ($order->user_id && $order->user_id !== Auth::id()) {
+        if (! $this->isOrderCustomer($order)) {
             abort(403);
+        }
+        if (! $this->isFoodOrder($order)) {
+            return $this->notFoundResponse('Order not found.');
         }
 
         return $this->errorResponse('Your rider completes the delivery with a photo when your food arrives. No action is needed from you.', 422);
