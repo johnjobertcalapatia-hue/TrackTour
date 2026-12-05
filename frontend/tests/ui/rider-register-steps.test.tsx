@@ -64,7 +64,7 @@ describe('Rider sign-up steps', () => {
     change('Email', 'juan@example.com')
     change('Mobile number', '09171234567')
     fireEvent.click(screen.getByRole('button', { name: /Send code/ }))
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/registration-code', { email: 'juan@example.com', role: 'rider' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/registration-code', { email: 'juan@example.com', role: 'rider', mobile_number: '09171234567' }))
     change('Verification code', '864209')
     await waitFor(() => expect(localStorage.getItem('form-draft:register-rider') ?? '').toContain('juan@example.com'), { timeout: 3000 })
     const saved = localStorage.getItem('form-draft:register-rider') ?? ''
@@ -112,7 +112,7 @@ describe('Rider sign-up steps', () => {
     expect(await screen.findByText('Verify your email with the code before you continue.')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Send code/ }))
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/registration-code', { email: 'juan@example.com', role: 'rider' }))
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/auth/registration-code', { email: 'juan@example.com', role: 'rider', mobile_number: '09171234567' }))
     change('Verification code', '123456')
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }))
     expect(await screen.findByText('Email verified')).toBeInTheDocument()

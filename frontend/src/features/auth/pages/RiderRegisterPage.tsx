@@ -12,6 +12,7 @@ import { Alert } from '@/shared/components/Alert'
 import { get, post } from '@/shared/services/api'
 import { usePersistFormRHF } from '@/shared/hooks/use-persist-form-rhf'
 import { readApiError, sendMobileCode, sendRegistrationCode, verifyMobileCode, verifyRegistrationCode } from '@/features/auth/services/registration-code'
+import { createAvailabilityStore, markTaken, useAvailabilityCheck, withAvailability } from '@/features/auth/services/registration-availability'
 import { MINIMUM_AGE, PH_MOBILE_MESSAGE, birthdateProblem, formatWait, isPhMobile, latestBirthdate, normalizePhMobile, withNameCase } from '@/features/auth/services/registration-rules'
 import AuthBrandPanel, { AUTH_FONT, type AuthHighlight } from '@/features/auth/components/AuthBrandPanel'
 import { Field, PASSWORD_RULES, ReviewGroup } from '@/features/auth/components/BusinessOwnerSignUp'
@@ -146,6 +147,8 @@ export default function RiderRegisterPage() {
   const lockoutRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const emailCheckRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const emailCheckSeq = useRef(0)
+  // Mobile numbers the server already said are taken (2026-12-05).
+  const availability = useRef(createAvailabilityStore()).current
   const { register: registerUser } = useAuthStore()
   const navigate = useNavigate()
   const last = STEPS.length
@@ -153,7 +156,7 @@ export default function RiderRegisterPage() {
   const form = useForm<RiderForm>({
     // Check each field as it is typed, not only on Next or submit.
     mode: 'onChange',
-    resolver: zodResolver(riderSchema),
+    resolver: withAvailability(zodResolver(riderSchema), availability),
     defaultValues: {
       first_name: '',
       middle_name: '',
@@ -219,6 +222,10 @@ export default function RiderRegisterPage() {
       if (emailCheckRef.current) clearTimeout(emailCheckRef.current)
     }
   }, [])
+
+  // A taken mobile number shows under its field as it is typed (the email
+  // has its own probe below). Stops once the number is verified by SMS.
+  useAvailabilityCheck({ form, role: 'rider', store: availability, fields: ['mobile_number'], disabled: smsVerified })
 
   // On-type email availability probe. Debounced, and guarded against stale
   // responses so a slow reply for an old value cannot overwrite a newer one.
@@ -331,13 +338,28 @@ export default function RiderRegisterPage() {
     try {
       // The code goes to the email and is bound to it: the account is created
       // only with this code, so a rider's email is always verified.
-      const sent = await sendRegistrationCode(email, 'rider')
+      // The number goes along so a taken one is refused before the email code.
+      const sent = await sendRegistrationCode(email, 'rider', mobile)
       setOtpSent(true)
       setOtpVerified(false)
       form.setValue('otp_code', '')
       startCountdown(sent.retry_after)
     } catch (err: unknown) {
-      handleOtpError(err, 'Failed to send the code', 'send')
+      const fieldErrors = readApiError(err).errors
+      const mobileError = fieldErrors?.mobile_number?.[0]
+      const emailError = fieldErrors?.email?.[0]
+      if (mobileError || emailError) {
+        if (mobileError) {
+          if (mobileError.includes('already registered')) markTaken(availability, 'mobile_number', mobile, mobileError)
+          form.setError('mobile_number', { type: 'server', message: mobileError })
+        }
+        if (emailError) {
+          if (emailError.includes('already registered')) setEmailExists(true)
+          form.setError('email', { type: 'server', message: emailError })
+        }
+      } else {
+        handleOtpError(err, 'Failed to send the code', 'send')
+      }
     } finally {
       setOtpSending(false)
     }
@@ -400,6 +422,9 @@ export default function RiderRegisterPage() {
     } catch (err: unknown) {
       const apiError = readApiError(err)
       if (apiError.errors?.mobile_number?.[0]) {
+        if (apiError.errors.mobile_number[0].includes('already registered')) {
+          markTaken(availability, 'mobile_number', mobile, apiError.errors.mobile_number[0])
+        }
         form.setError('mobile_number', { type: 'server', message: apiError.errors.mobile_number[0] })
         resetSms()
       } else if (apiError.errors?.otp_code?.[0]) {

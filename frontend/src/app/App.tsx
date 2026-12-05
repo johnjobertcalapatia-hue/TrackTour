@@ -82,6 +82,7 @@ const AdminSystemDiagnostics = lazy_(() => import('@/features/admin/pages/AdminS
 const AdminIncidentHistory = lazy_(() => import('@/features/admin/pages/AdminIncidentHistory'))
 const AdminSystemSecurity = lazy_(() => import('@/features/admin/pages/AdminSystemSecurity'))
 const AdminSystemOcrSettings = lazy_(() => import('@/features/admin/pages/AdminSystemOcrSettings'))
+const AdminSmsSettings = lazy_(() => import('@/features/admin/pages/AdminSmsSettings'))
 const AdminLiveMap = lazy_(() => import('@/features/admin/pages/AdminLiveMap'))
 const AdminCommissionRates = lazy_(() => import('@/features/admin/pages/AdminCommissionRates'))
 const AdminLiveDeliveries = lazy_(() => import('@/features/admin/pages/AdminLiveDeliveries'))
@@ -135,6 +136,7 @@ const MyTrips = lazy_(() => import('@/features/tourist/pages/MyTrips'))
 // --- Business Owner ---
 const BusinessOwnerDashboard = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerDashboard'))
 const BusinessOwnerMyBusinesses = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerMyBusinesses'))
+const BusinessOwnerPendingApplications = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerPendingApplications'))
 const BusinessOwnerBusinessCreate = lazy_(() => import('@/features/business-owner/pages/BusinessOwnerBusinessCreate'))
 const TouristAttractionRegistration = lazy_(() => import('@/features/business-owner/pages/TouristAttractionRegistration'))
 const TouristAttractionEdit = lazy_(() => import('@/features/business-owner/pages/TouristAttractionEdit'))
@@ -518,6 +520,7 @@ export default function App() {
               <Route path="configuration" element={<AdminSystemConfig />} />
               <Route path="access-control" element={<AdminRoles />} />
               <Route path="document-verification" element={<AdminSystemOcrSettings />} />
+              <Route path="sms" element={<AdminSmsSettings />} />
               <Route path="security" element={<AdminSystemSecurity />} />
               <Route path="backup" element={<AdminSystemBackup />} />
               <Route path="diagnostics" element={<AdminSystemDiagnostics />} />
@@ -601,6 +604,7 @@ export default function App() {
           >
             <Route path="dashboard" element={<BusinessOwnerDashboard />} />
             <Route path="businesses" element={<BusinessOwnerMyBusinesses />} />
+            <Route path="applications" element={<BusinessOwnerPendingApplications />} />
             <Route path="businesses/create" element={<BusinessOwnerBusinessCreate />} />
             <Route path="businesses/create/tourist-attraction" element={<TouristAttractionRegistration />} />
             <Route path="businesses/create/steps/1" element={<BusinessOwnerBusinessStep1 />} />

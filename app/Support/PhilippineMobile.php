@@ -71,6 +71,19 @@ final class PhilippineMobile
         };
     }
 
+    /**
+     * Self-registration (user decision 2026-12-05, "one number, one account"):
+     * a number already on any account, whatever its role, cannot sign up
+     * again. Replaces D3's per-role rule for new sign-ups only; existing
+     * accounts that already share a number, and profile edits, are unchanged.
+     */
+    public static function takenForSignUp(string $normalized): bool
+    {
+        return self::isTaken($normalized, null);
+    }
+
+    public const SIGN_UP_TAKEN_MESSAGE = 'This mobile number is already registered.';
+
     public static function takenMessage(?string $scope): string
     {
         return match ($scope) {

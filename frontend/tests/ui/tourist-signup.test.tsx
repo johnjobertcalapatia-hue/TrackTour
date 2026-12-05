@@ -122,7 +122,7 @@ describe('Tourist sign-up', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Check your email' })).toBeInTheDocument()
     expect(screen.getByTestId('where')).toHaveTextContent('/register/verify?role=tourist')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(api.post).toHaveBeenCalledWith('/auth/registration-code', { email: 'juan@gmail.com', role: 'tourist' })
+    expect(api.post).toHaveBeenCalledWith('/auth/registration-code', { email: 'juan@gmail.com', role: 'tourist', mobile_number: '09171234567' })
     expect(screen.getByText('juan@gmail.com')).toBeInTheDocument()
     expect(registerUser).not.toHaveBeenCalled()
 

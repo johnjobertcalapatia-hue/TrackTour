@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Models\User;
+use App\Services\BusinessModerationService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -72,9 +74,20 @@ class BusinessResource extends JsonResource
                 fn ($detail) => [$detail->field_name => $detail->field_value]
             )),
             'documents' => BusinessDocumentResource::collection($this->whenLoaded('documents')),
+            // Office portals: only the business's own town's Tourism Office reviews
+            // its application (BusinessModerationService::canReview).
+            'can_review' => $this->when($this->forOffice($request), fn () => app(BusinessModerationService::class)->canReview($request->user(), $this->resource)),
+            'reviewing_office' => $this->when($this->forOffice($request), fn () => app(BusinessModerationService::class)->reviewingOffice($this->resource)),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
+    }
+
+    /** A Tourism Office account viewing a business whose town is loaded. */
+    protected function forOffice(Request $request): bool
+    {
+        return $this->relationLoaded('municipality')
+            && in_array($request->user()?->role, [User::ROLE_BANSUD_TOURISM_OFFICE, User::ROLE_TOURISM_OFFICE], true);
     }
 
     protected function asIntArray(mixed $value): array

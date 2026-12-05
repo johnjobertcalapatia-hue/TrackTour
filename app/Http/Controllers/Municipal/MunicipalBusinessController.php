@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Municipal;
 
+use App\Exceptions\BusinessReviewScopeException;
 use App\Exceptions\ModerationException;
 use App\Http\Resources\BusinessDocumentResource;
 use App\Http\Resources\BusinessResource;
@@ -93,6 +94,8 @@ class MunicipalBusinessController extends MunicipalController
                 'reject' => $this->moderation->reject($business, $request->user(), $remarks),
                 'suspend' => $this->moderation->suspend($business, $request->user(), $remarks),
             };
+        } catch (BusinessReviewScopeException $e) {
+            return $this->forbiddenResponse($e->getMessage());
         } catch (ModerationException $e) {
             return $this->errorResponse($e->getMessage(), 422);
         }

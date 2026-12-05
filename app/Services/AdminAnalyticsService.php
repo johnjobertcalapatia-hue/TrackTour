@@ -510,7 +510,9 @@ class AdminAnalyticsService
     {
         $users = fn () => $this->scopeUsers(User::query());
         $list = [
-            ['key' => 'businesses', 'label' => 'Business registrations to review', 'count' => $this->scopeBusinesses(Business::query())->where('status', 'pending')->count(), 'link' => '/admin/businesses?status=pending'],
+            // Bansud reviews only Bansud's businesses; each town's office reviews its own (2026-12-05).
+            ['key' => 'businesses', 'label' => 'Bansud business registrations to review', 'count' => $this->scopeBusinesses(Business::query())->where('status', 'pending')
+                ->whereHas('municipality', fn ($m) => $m->whereRaw('LOWER(name) = ?', [strtolower(Municipality::HOME_MUNICIPALITY)]))->count(), 'link' => '/admin/businesses?status=pending'],
             ['key' => 'business_owners', 'label' => 'Business owners to verify', 'count' => $users()->where('role', User::ROLE_BUSINESS_OWNER)->where('account_status', User::ACCOUNT_STATUS_PENDING)->count(), 'link' => '/admin/users?role=business_owner'],
             ['key' => 'rider_applicants', 'label' => 'Bansud rider applicants', 'count' => User::where('role', User::ROLE_RIDER)->where('account_status', User::ACCOUNT_STATUS_PENDING)
                 ->whereHas('municipality', fn ($m) => $m->whereRaw('LOWER(name) = ?', [strtolower(Municipality::HOME_MUNICIPALITY)]))->count(), 'link' => '/admin/rider-onboarding'],

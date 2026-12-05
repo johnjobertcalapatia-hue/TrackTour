@@ -1,5 +1,5 @@
 import {
-  Activity, Archive, BarChart3, BedDouble, Bell, BookOpen, Building2, CalendarCheck, CalendarDays, ChefHat, ClipboardCheck,
+  Activity, Archive, BarChart3, BedDouble, Bell, BookOpen, Building2, CalendarCheck, CalendarDays, ChefHat, ClipboardCheck, ClipboardList,
   Compass, CreditCard, DoorOpen, DollarSign, Eye, FileBarChart, FileText, Home, Image, LayoutDashboard, MapPin, Megaphone,
   Settings2, Shield, ShoppingCart, Star, Tag, User, UserPlus, UtensilsCrossed, Wallet,
 } from 'lucide-react'
@@ -52,7 +52,8 @@ const SHARED_TOP: OwnerNavSection[] = [
   { label: 'Main', items: [
     { to: '/business-owner/dashboard', label: 'Dashboard', icon: icon(LayoutDashboard) },
     { to: '/business-owner/businesses', label: 'My Businesses', icon: icon(Building2) },
-    { to: '/business-owner/reports', label: 'Reports & Analytics', icon: icon(BarChart3), module: ['reports', 'earnings_reports'] },
+    // Businesses still registering, in review, or returned for changes.
+    { to: '/business-owner/applications', label: 'Pending Applications', icon: icon(ClipboardList) },
   ]},
   { label: 'Business', items: [
     { to: '/business-owner/profile', label: 'Business Profile', icon: icon(User) },
@@ -81,6 +82,10 @@ const SHARED_BOTTOM: OwnerNavSection[] = [
   { label: 'System', items: [
     { to: '/business-owner/activity-logs', label: 'Activity Logs', icon: icon(Activity) },
     { to: '/business-owner/notifications', label: 'Notifications', icon: icon(Bell) },
+  ]},
+  // Always the last item in the sidebar.
+  { label: 'Reports', items: [
+    { to: '/business-owner/reports', label: 'Reports', icon: icon(BarChart3), module: ['reports', 'earnings_reports'] },
   ]},
 ]
 

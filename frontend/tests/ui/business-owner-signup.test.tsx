@@ -151,7 +151,7 @@ describe('Business owner sign-up', () => {
 
     // Nothing is created yet: a code goes to the email first.
     expect(await screen.findByRole('heading', { level: 1, name: 'Check your email' })).toBeInTheDocument()
-    expect(api.post).toHaveBeenCalledWith('/auth/registration-code', { email: 'maria@example.com', role: 'business_owner' })
+    expect(api.post).toHaveBeenCalledWith('/auth/registration-code', { email: 'maria@example.com', role: 'business_owner', mobile_number: '09171234567' })
     expect(screen.getByText('maria@example.com')).toBeInTheDocument()
     expect(registerUser).not.toHaveBeenCalled()
 

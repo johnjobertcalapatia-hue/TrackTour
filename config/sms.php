@@ -37,8 +37,9 @@ return [
     // Spending control: sends stop once this month's estimated spend would
     // pass the budget. Warnings are logged at 70% and 90%.
     'monthly_budget_php' => (float) env('SMS_MONTHLY_BUDGET_PHP', 300),
-    // iProgSMS: ₱1.00 per SMS at the base rate (less with bigger packs).
-    'cost_per_sms_php' => (float) env('SMS_COST_PER_SMS_PHP', 0.35),
+    // iProgSMS: 1 credit = 1 SMS = ₱1.00 (2026-12-05). Used for the budget
+    // and the admin's SMS page; set SMS_COST_PER_SMS_PHP only if the rate changes.
+    'cost_per_sms_php' => (float) env('SMS_COST_PER_SMS_PHP', 1.00),
 
     // At most this many SMS (all purposes, all users) per hour, so a burst of
     // abuse cannot spend the month's budget at once (S9-1). 0 pauses SMS.

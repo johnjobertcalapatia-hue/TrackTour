@@ -41,6 +41,9 @@ interface BusinessDetail extends Business {
   owner?: { id: number; name: string; email: string }
   documents?: BusinessDocument[]
   status_history?: { id: number; status: string; remarks: string; created_at: string; performed_by: string }[]
+  /** Only the business's own town's Tourism Office reviews it (2026-12-05). */
+  can_review?: boolean
+  reviewing_office?: string
 }
 
 export default function AdminBusinessShow() {
@@ -121,6 +124,9 @@ export default function AdminBusinessShow() {
   if (!business) return <div className="text-[#6B7280] text-center py-12">Business not found</div>
 
   const hasDocuments = business.documents && business.documents.length > 0
+  // The Bansud Tourism Office reviews Bansud's businesses only; another town's
+  // business is approved, rejected and checked by that town's own office.
+  const canReview = business.can_review !== false
   const allDocsVerified = hasDocuments && business.documents!.every((d) => d.verification_status === 'verified')
 
   const filteredDocs = hasDocuments
@@ -311,7 +317,7 @@ export default function AdminBusinessShow() {
                               </div>
                             )}
 
-                            <div className="flex gap-2 pt-1">
+                            {canReview && <div className="flex gap-2 pt-1">
                               {doc.verification_status !== 'verified' && (
                                 <button
                                   onClick={() => openDocReview(doc.id, 'verified')}
@@ -328,7 +334,7 @@ export default function AdminBusinessShow() {
                                   Request Resubmission
                                 </button>
                               )}
-                            </div>
+                            </div>}
                           </div>
                         </div>
                       </div>
@@ -391,6 +397,13 @@ export default function AdminBusinessShow() {
           <div className="bg-white border border-[#E2E8E3] rounded-2xl shadow-tourism p-6">
             <h2 className="text-lg font-semibold text-[#17201A] mb-4">Actions</h2>
             <div className="space-y-3">
+              {!canReview && (
+                <p role="note" className="rounded-xl border border-[#D7E8DB] bg-[#F3F8F4] px-4 py-3 text-sm text-[#3F4A44]">
+                  Reviewed by the <span className="font-semibold text-[#17201A]">{business.reviewing_office ?? 'Tourism Office of its town'}</span>.
+                  Only the Tourism Office of the town where a business is located can approve it, reject it or check its documents.
+                </p>
+              )}
+              {canReview && <>
               <button
                 onClick={() => setApproveModal(true)}
                 disabled={business.status === 'approved' || business.status === 'active' || (hasDocuments && !allDocsVerified)}
@@ -421,6 +434,7 @@ export default function AdminBusinessShow() {
                 <XCircle className="w-4 h-4" />
                 Reject
               </button>
+              </>}
               {business.status !== 'suspended' && business.status !== 'rejected' && (
                 <button
                   onClick={() => setSuspendModal(true)}

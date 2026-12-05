@@ -27,7 +27,7 @@ class SmsSender
     public function send(string $purpose, string $mobile, string $message): void
     {
         $budget = (float) config('sms.monthly_budget_php', 300);
-        $cost = (float) config('sms.cost_per_sms_php', 0.35);
+        $cost = (float) config('sms.cost_per_sms_php', 1.00);
         $spent = $this->spentThisMonth();
         $hash = hash('sha256', $mobile);
 

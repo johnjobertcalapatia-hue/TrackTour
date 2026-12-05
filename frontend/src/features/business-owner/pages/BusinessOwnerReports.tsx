@@ -480,7 +480,7 @@ function ExportMenu({ query }: { query: URLSearchParams }) {
 // ── Page ─────────────────────────────────────────────────────────────────
 
 /**
- * Reports & Analytics (owner and finance staff): KPIs against the previous
+ * Reports (owner and finance staff): KPIs against the previous
  * period, sales trend, top-selling items, orders by status, revenue per week
  * and recent activity. Real figures only (GET reports/overview).
  */
@@ -559,7 +559,7 @@ export default function BusinessOwnerReports() {
               <span className="h-5 w-2.5 rounded-sm bg-[#22A04B]" /><span className="h-8 w-2.5 rounded-sm bg-[#16803C]" /><span className="h-11 w-2.5 rounded-sm bg-[#0F6B31]" />
             </span>
             <div>
-              <h1 className="text-2xl font-extrabold text-[#17201B] lg:text-[32px]">Reports &amp; Analytics</h1>
+              <h1 className="text-2xl font-extrabold text-[#17201B] lg:text-[32px]">Reports</h1>
               <p className="mt-0.5 text-sm text-[#3F4A44]">Track your restaurant performance and business insights.</p>
             </div>
           </div>

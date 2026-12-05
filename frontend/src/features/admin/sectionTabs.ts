@@ -1,4 +1,4 @@
-import { Bike, Building2, CircleDollarSign, FileScan, HardDrive, KeyRound, Landmark, Lock, ReceiptText, ShieldCheck, SlidersHorizontal, Stethoscope, Tag, History, UserCheck, Users } from 'lucide-react'
+import { Bike, Building2, CircleDollarSign, FileScan, HardDrive, KeyRound, Landmark, Lock, MessageSquareText, ReceiptText, ShieldCheck, SlidersHorizontal, Stethoscope, Tag, History, UserCheck, Users } from 'lucide-react'
 import type { SectionTab } from '@/features/admin/components/AdminSectionTabs'
 import type { SettingsSection } from '@/features/admin/components/AdminSettingsLayout'
 
@@ -34,6 +34,7 @@ export const SETTINGS_TABS: SettingsSection[] = [
   { to: '/admin/settings/configuration', label: 'Platform Configuration', icon: SlidersHorizontal, description: 'Platform-wide settings and operational policies.' },
   { to: '/admin/settings/access-control', label: 'Access Control', icon: KeyRound, description: 'Roles, permissions and administrative access.' },
   { to: '/admin/settings/document-verification', label: 'Document Verification', icon: FileScan, description: 'OCR and document verification settings.' },
+  { to: '/admin/settings/sms', label: 'SMS', icon: MessageSquareText, description: 'iProgSMS credits, texts sent this month, spending against the budget, and a test text.' },
   { to: '/admin/settings/security', label: 'Security', icon: Lock, description: 'Login protection, authentication and security policies — preventing unauthorised access.' },
   { to: '/admin/settings/backup', label: 'Data Backup', icon: HardDrive, description: 'Database backups, restoration and backup history.' },
   { to: '/admin/settings/diagnostics', label: 'System Diagnostics', icon: Stethoscope, description: 'System health, errors and diagnostic checks — finding technical problems.', showTitle: true },

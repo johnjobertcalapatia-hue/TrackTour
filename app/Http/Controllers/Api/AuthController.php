@@ -16,6 +16,7 @@ use App\Services\MobileVerificationCodeService;
 use App\Services\RegistrationEmailCodeService;
 use App\Services\TouristEmailVerificationLinkService;
 use App\Services\UserService;
+use App\Support\PhilippineMobile;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -262,6 +264,36 @@ class AuthController extends Controller
             'data' => [
                 'email' => $email,
                 'available' => $available,
+            ],
+        ]);
+    }
+
+    /**
+     * On-type probe for the sign-up forms (2026-12-05): is this mobile number
+     * free? One number, one account: a number already on any account cannot
+     * sign up again (same rule as the email-code step, the SMS step and
+     * /register). Read-only; the authoritative check still runs later.
+     */
+    public function checkMobile(Request $request): JsonResponse
+    {
+        $request->merge(['mobile_number' => PhilippineMobile::normalize((string) $request->input('mobile_number'))]);
+        $request->validate([
+            'role' => ['required', 'string', Rule::in(User::REGISTRABLE_ROLES)],
+            'mobile_number' => ['required', 'string', 'regex:'.PhilippineMobile::PATTERN],
+        ], [
+            'mobile_number.regex' => PhilippineMobile::FORMAT_MESSAGE,
+        ]);
+
+        $mobile = $request->string('mobile_number')->toString();
+        $available = ! PhilippineMobile::takenForSignUp($mobile);
+
+        return response()->json([
+            'success' => true,
+            'message' => $available ? 'Mobile number is available.' : PhilippineMobile::SIGN_UP_TAKEN_MESSAGE,
+            'data' => [
+                'mobile_number' => $mobile,
+                'available' => $available,
+                'message' => $available ? null : PhilippineMobile::SIGN_UP_TAKEN_MESSAGE,
             ],
         ]);
     }

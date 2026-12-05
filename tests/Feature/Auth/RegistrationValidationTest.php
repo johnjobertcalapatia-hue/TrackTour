@@ -160,14 +160,33 @@ class RegistrationValidationTest extends TestCase
 
         $this->postJson('/api/register', $this->payload('tourist', ['mobile_number' => '0917 123 4567']))
             ->assertStatus(422)
-            ->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered to a tourist account.');
+            ->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered.');
     }
 
-    public function test_a_tourist_may_use_a_number_that_belongs_to_a_business_owner(): void
+    /**
+     * One number, one account (user decision 2026-12-05): a number held by any
+     * account, of any role, cannot sign up again for any role. Before, a
+     * tourist and a business owner could share one number (D3, per role).
+     *
+     * @dataProvider signUpRoles
+     */
+    public function test_no_sign_up_may_use_a_number_held_by_any_account(string $role): void
     {
-        $this->existingAccount(User::ROLE_BUSINESS_OWNER, '09171234567');
+        $holders = [User::ROLE_TOURIST, User::ROLE_BUSINESS_OWNER, User::ROLE_RIDER, 'staff', User::ROLE_TOURISM_OFFICE, User::ROLE_BANSUD_TOURISM_OFFICE];
+        foreach ($holders as $i => $holder) {
+            $number = '0917123456'.$i;
+            $this->existingAccount($holder, '+63'.substr($number, 1));
 
-        $this->postJson('/api/register', $this->payload('tourist'))->assertCreated();
+            $this->postJson('/api/register', $this->payload($role, ['mobile_number' => $number]))
+                ->assertStatus(422)
+                ->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered.');
+        }
+        $this->assertSame(count($holders), User::count(), 'no account was created');
+    }
+
+    public static function signUpRoles(): array
+    {
+        return ['tourist' => ['tourist'], 'business owner' => ['business_owner'], 'rider' => ['rider']];
     }
 
     public function test_a_business_owner_cannot_reuse_another_business_owners_number(): void
@@ -176,14 +195,7 @@ class RegistrationValidationTest extends TestCase
 
         $this->postJson('/api/register', $this->payload('business_owner'))
             ->assertStatus(422)
-            ->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered to a business owner account.');
-    }
-
-    public function test_a_business_owner_may_use_a_number_that_belongs_to_a_tourist(): void
-    {
-        $this->existingAccount(User::ROLE_TOURIST, '09171234567');
-
-        $this->postJson('/api/register', $this->payload('business_owner'))->assertCreated();
+            ->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered.');
     }
 
     public function test_a_rider_cannot_use_a_number_held_by_any_account(): void

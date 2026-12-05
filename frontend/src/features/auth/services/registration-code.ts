@@ -13,8 +13,14 @@ export interface RegistrationCodeSent {
  * Every sign-up proves the email first: the server emails a 6-digit code and
  * /register creates the account only with that code. Nothing is saved here.
  */
-export function sendRegistrationCode(email: string, role: RegistrableRole) {
-  return post<RegistrationCodeSent>('/auth/registration-code', { email: email.trim().toLowerCase(), role })
+export function sendRegistrationCode(email: string, role: RegistrableRole, mobileNumber?: string) {
+  return post<RegistrationCodeSent>('/auth/registration-code', {
+    email: email.trim().toLowerCase(),
+    role,
+    // Optional: the server then refuses a number that is already registered
+    // before sending anything, so the form can show it under the field.
+    ...(mobileNumber ? { mobile_number: mobileNumber } : {}),
+  })
 }
 
 /** Checks the code without using it up; /register consumes it. */

@@ -34,10 +34,14 @@ class Stage7RemediationTest extends TestCase
 
     private Municipality $gloria;
 
+    /** Home town: the Bansud office reviews only businesses located here (2026-12-05). */
+    private Municipality $bansud;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->gloria = Municipality::create(['name' => 'Gloria', 'district' => 'District 2', 'province' => 'Oriental Mindoro']);
+        $this->bansud = Municipality::create(['name' => Municipality::HOME_MUNICIPALITY, 'district' => 'District 2', 'province' => 'Oriental Mindoro']);
     }
 
     private function user(string $role, array $attrs = []): User
@@ -279,12 +283,12 @@ class Stage7RemediationTest extends TestCase
         ]);
     }
 
-    private function business(User $owner, BusinessCategory $category, string $status): Business
+    private function business(User $owner, BusinessCategory $category, string $status, ?Municipality $town = null): Business
     {
         return Business::create([
             'owner_id' => $owner->id,
             'business_category_id' => $category->id,
-            'municipality_id' => $this->gloria->id,
+            'municipality_id' => ($town ?? $this->gloria)->id,
             'business_name' => 'Biz '.Str::random(6),
             'business_description' => 'Test business',
             'status' => $status,
@@ -298,7 +302,7 @@ class Stage7RemediationTest extends TestCase
         $category = BusinessCategory::create(['name' => 'Souvenir Shop']); // no required documents
 
         foreach (['under_review', 'rejected', 'approved'] as $status) {
-            $business = $this->business($owner, $category, $status);
+            $business = $this->business($owner, $category, $status, $this->bansud);
             $this->actingAs($admin, 'sanctum')
                 ->postJson("/api/admin/businesses/{$business->id}/approve")
                 ->assertStatus(422);
@@ -320,8 +324,11 @@ class Stage7RemediationTest extends TestCase
         $otherCategoryDoc = $this->requiredDoc(BusinessCategory::create(['name' => 'Resort']), 'ECC');
         $business = $this->business($owner, $category, 'under_review');
 
-        // Draft: not approvable.
-        $this->actingAs($admin, 'sanctum')->postJson("/api/admin/businesses/{$business->id}/approve")->assertStatus(422);
+        // A Gloria business: the Bansud office may not review it at all.
+        $this->actingAs($admin, 'sanctum')->postJson("/api/admin/businesses/{$business->id}/approve")->assertStatus(403);
+
+        // Draft: not approvable, even by its own town's office.
+        $this->actingAs($office, 'sanctum')->postJson("/api/municipal/businesses/{$business->id}/approve")->assertStatus(422);
 
         // Submitting with a required document missing is refused.
         $this->upload($owner, $business, $permit)->assertSuccessful();
@@ -364,7 +371,7 @@ class Stage7RemediationTest extends TestCase
         $owner = $this->user(User::ROLE_BUSINESS_OWNER);
         $category = BusinessCategory::create(['name' => 'Restaurant']);
         $permit = $this->requiredDoc($category, "Mayor's Business Permit");
-        $business = $this->business($owner, $category, 'pending');
+        $business = $this->business($owner, $category, 'pending', $this->bansud);
         BusinessDocument::create(['business_id' => $business->id, 'required_document_id' => $permit->id, 'file_path' => 'x.pdf', 'verification_status' => 'flagged']);
 
         $this->actingAs($admin, 'sanctum')
@@ -380,7 +387,7 @@ class Stage7RemediationTest extends TestCase
         $owner = $this->user(User::ROLE_BUSINESS_OWNER);
         $category = BusinessCategory::create(['name' => 'Restaurant']);
         $permit = $this->requiredDoc($category, "Mayor's Business Permit");
-        $business = $this->business($owner, $category, 'suspended');
+        $business = $this->business($owner, $category, 'suspended', $this->bansud);
         BusinessDocument::create(['business_id' => $business->id, 'required_document_id' => $permit->id, 'file_path' => 'x.pdf', 'verification_status' => 'verified']);
 
         $this->actingAs($admin, 'sanctum')

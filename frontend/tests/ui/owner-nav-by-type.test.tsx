@@ -26,13 +26,13 @@ const sectionNames = (id: number | null, list = ALL) => buildOwnerNav(list, id).
 const RESTAURANT_ONLY = ['Orders', 'POS & Sales', 'Kitchen Display System', 'Menu Items', 'Menu Categories', 'Operational Reports']
 const RESORT_ONLY = ['Reservations', 'Cottages & Offerings', 'Resort Types & Facilities']
 const ATTRACTION_ONLY = ['Attraction Details', 'Visitor Reviews']
-const SHARED = ['Dashboard', 'My Businesses', 'Business Profile', 'Business Gallery', 'Staff Management', 'User Roles & Permissions', 'Notifications']
+const SHARED = ['Dashboard', 'My Businesses', 'Pending Applications', 'Business Profile', 'Business Gallery', 'Staff Management', 'User Roles & Permissions', 'Notifications']
 const FINANCE = ['Payment Tracking', 'Vendor & Expenses', 'Payment Methods']
 
 describe('owner sidebar by business type', () => {
   it('restaurant: restaurant modules only', () => {
     const l = labels(2)
-    for (const x of [...SHARED, ...FINANCE, ...RESTAURANT_ONLY, 'Deals & Posts', 'Reports & Analytics']) expect(l).toContain(x)
+    for (const x of [...SHARED, ...FINANCE, ...RESTAURANT_ONLY, 'Deals & Posts', 'Reports']) expect(l).toContain(x)
     for (const x of [...RESORT_ONLY, ...ATTRACTION_ONLY]) expect(l).not.toContain(x)
   })
 
@@ -47,7 +47,7 @@ describe('owner sidebar by business type', () => {
     const nav = buildOwnerNav(ALL, 8)
     const l = nav.flatMap((s) => s.items.map((i) => i.label))
     for (const x of [...SHARED, ...ATTRACTION_ONLY, 'Deals & Posts']) expect(l).toContain(x)
-    for (const x of [...RESTAURANT_ONLY, ...RESORT_ONLY, 'Reports & Analytics', 'Payment Tracking', 'Vendor & Expenses', 'Payment Methods']) expect(l).not.toContain(x)
+    for (const x of [...RESTAURANT_ONLY, ...RESORT_ONLY, 'Reports', 'Payment Tracking', 'Vendor & Expenses', 'Payment Methods']) expect(l).not.toContain(x)
     expect(nav.map((s) => s.label)).not.toContain('Finance')
     expect(nav.flatMap((s) => s.items).find((i) => i.label === 'Attraction Details')?.to).toBe('/business-owner/businesses/8/tourist-attraction-edit')
   })
@@ -103,5 +103,15 @@ describe('switching business leaves pages the new type does not have', () => {
 
   it('an attraction leaves reports it does not have', () => {
     expect(pageBelongsTo(buildOwnerNav(ALL, 8), '/business-owner/reports', 8)).toBe(false)
+  })
+
+  it('Pending Applications sits right below My Businesses; Reports is the very last item', () => {
+    for (const id of [2, 7, null]) {
+      const l = labels(id)
+      expect(l[l.indexOf('My Businesses') + 1]).toBe('Pending Applications')
+      expect(l.at(-1)).toBe('Reports')
+    }
+    expect(labels(2)).not.toContain('Reports & Analytics')
+    expect(pageBelongsTo(buildOwnerNav(ALL, 8), '/business-owner/applications', 8)).toBe(true)
   })
 })

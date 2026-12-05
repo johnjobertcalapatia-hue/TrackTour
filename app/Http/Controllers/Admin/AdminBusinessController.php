@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\BusinessDocumentResource;
 use App\Http\Resources\BusinessResource;
+use App\Exceptions\BusinessReviewScopeException;
 use App\Exceptions\ModerationException;
 use App\Models\Business;
 use App\Models\BusinessDocument;
@@ -49,6 +50,8 @@ class AdminBusinessController extends Controller
     {
         try {
             $this->moderation->approve($business, $request->user(), $request->input('remarks'));
+        } catch (BusinessReviewScopeException $e) {
+            return $this->forbiddenResponse($e->getMessage());
         } catch (ModerationException $e) {
             return $this->errorResponse($e->getMessage(), 422);
         }
@@ -65,7 +68,11 @@ class AdminBusinessController extends Controller
             'remarks' => 'required|string|max:500',
         ]);
 
-        $this->moderation->reject($business, $request->user(), $request->remarks);
+        try {
+            $this->moderation->reject($business, $request->user(), $request->remarks);
+        } catch (BusinessReviewScopeException $e) {
+            return $this->forbiddenResponse($e->getMessage());
+        }
 
         return $this->successResponse(
             BusinessResource::make($business),
@@ -98,13 +105,17 @@ class AdminBusinessController extends Controller
             'admin_remarks' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $document = $this->moderation->reviewDocument(
-            $business,
-            $document,
-            $request->user(),
-            $validated['verification_status'],
-            $validated['admin_remarks'] ?? null
-        );
+        try {
+            $document = $this->moderation->reviewDocument(
+                $business,
+                $document,
+                $request->user(),
+                $validated['verification_status'],
+                $validated['admin_remarks'] ?? null
+            );
+        } catch (BusinessReviewScopeException $e) {
+            return $this->forbiddenResponse($e->getMessage());
+        }
 
         return $this->successResponse(BusinessDocumentResource::make($document), 'Document status updated.');
     }

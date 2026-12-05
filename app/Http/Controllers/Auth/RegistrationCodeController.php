@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Rules\GmailAddress;
 use App\Services\RegistrationEmailCodeService;
+use App\Support\PhilippineMobile;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -24,17 +25,34 @@ class RegistrationCodeController extends Controller
     public function send(Request $request): JsonResponse
     {
         $request->merge(['email' => RegistrationEmailCodeService::normalize((string) $request->input('email'))]);
+        if ($request->filled('mobile_number')) {
+            $request->merge(['mobile_number' => PhilippineMobile::normalize((string) $request->input('mobile_number'))]);
+        }
+        $role = (string) $request->input('role');
 
         $emailRules = ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')];
-        if ($request->input('role') === User::ROLE_TOURIST) {
+        if ($role === User::ROLE_TOURIST) {
             $emailRules[] = new GmailAddress;
         }
 
         $request->validate([
             'role' => ['required', 'string', Rule::in(User::REGISTRABLE_ROLES)],
             'email' => $emailRules,
+            // The form's mobile number, when sent (2026-12-05): a number that is
+            // already taken is reported here, on the form, before any code goes
+            // out, instead of only at the SMS step after the email code.
+            'mobile_number' => [
+                'bail', 'nullable', 'string', 'regex:'.PhilippineMobile::PATTERN,
+                function ($attribute, $value, $fail) {
+                    // One number, one account (2026-12-05).
+                    if (PhilippineMobile::takenForSignUp((string) $value)) {
+                        $fail(PhilippineMobile::SIGN_UP_TAKEN_MESSAGE);
+                    }
+                },
+            ],
         ], [
             'email.unique' => 'This email is already registered.',
+            'mobile_number.regex' => PhilippineMobile::FORMAT_MESSAGE,
         ]);
 
         $email = $request->string('email')->toString();

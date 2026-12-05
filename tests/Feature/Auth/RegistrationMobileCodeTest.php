@@ -103,7 +103,7 @@ class RegistrationMobileCodeTest extends TestCase
         $row = SmsMessage::firstOrFail();
         $this->assertSame(SmsMessage::STATUS_SENT, $row->status);
         $this->assertSame('array', $row->provider);
-        $this->assertSame('0.35', (string) $row->cost_php);
+        $this->assertSame('1.00', (string) $row->cost_php); // 1 credit = 1 SMS = ₱1.00
         $this->assertSame(hash('sha256', self::MOBILE), $row->recipient_hash);
         $code = $this->sms()->lastCodeFor(self::MOBILE);
         $this->assertStringNotContainsString($code, json_encode($row->toArray()));
@@ -115,15 +115,16 @@ class RegistrationMobileCodeTest extends TestCase
         $this->sendSms(['mobile_number' => '0817 123 4567'])->assertStatus(422)->assertJsonValidationErrors('mobile_number');
 
         $this->existingProfile(User::ROLE_TOURIST, '+639171234567');
-        $this->sendSms()->assertStatus(422)->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered to a tourist account.');
+        $this->sendSms()->assertStatus(422)->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered.');
 
-        // A business owner may reuse a tourist's number (role-specific), a rider may not (global).
-        $this->sendSms(['role' => 'business_owner', 'email' => 'owner@example.com', 'otp_code' => $this->registrationCode('owner@example.com')])->assertOk();
+        // One number, one account (2026-12-05): no other role may use it either.
+        $this->sendSms(['role' => 'business_owner', 'email' => 'owner@example.com', 'otp_code' => $this->registrationCode('owner@example.com')])
+            ->assertStatus(422)->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered.');
         $this->travel(61)->seconds(); // the route allows 3 SMS requests a minute per IP
         $this->sendSms(['role' => 'rider', 'email' => 'rider@example.com', 'otp_code' => $this->registrationCode('rider@example.com')])
             ->assertStatus(422)->assertJsonPath('errors.mobile_number.0', 'This mobile number is already registered.');
 
-        $this->assertCount(1, $this->sms()->messages);
+        $this->assertCount(0, $this->sms()->messages);
     }
 
     public function test_only_one_sms_during_the_cooldown(): void

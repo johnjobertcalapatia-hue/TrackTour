@@ -109,6 +109,7 @@ Route::post('/auth/registration-code/verify', [RegistrationCodeController::class
 Route::post('/auth/registration-mobile-code', [\App\Http\Controllers\Auth\RegistrationMobileCodeController::class, 'send'])->middleware('throttle:3,1,registration-mobile-code');
 Route::post('/auth/registration-mobile-code/verify', [\App\Http\Controllers\Auth\RegistrationMobileCodeController::class, 'verify'])->middleware('throttle:10,1,registration-mobile-code-verify');
 Route::post('/auth/check-email', [AuthController::class, 'checkEmail'])->middleware('throttle:30,1,auth-check-email');
+Route::post('/auth/check-mobile', [AuthController::class, 'checkMobile'])->middleware('throttle:30,1,auth-check-mobile');
 // Staff activation (Staff Management Stage 1): single-use, 72-hour invitation link.
 Route::get('/staff-invitations/{token}', [\App\Http\Controllers\StaffInvitationController::class, 'show'])->middleware('throttle:30,1');
 Route::post('/staff-invitations/{token}/accept', [\App\Http\Controllers\StaffInvitationController::class, 'accept'])->middleware('throttle:10,1');
@@ -1007,6 +1008,9 @@ Route::middleware('token.only')->group(function () {
         Route::get('/system/security/logs', [AdminSystemController::class, 'securityLogs']);
         Route::get('/system/ocr-settings', [AdminSystemController::class, 'ocrSettings']);
         Route::put('/system/ocr-settings', [AdminSystemController::class, 'updateOcrSettings']);
+        // SMS: credits, sending numbers and a test text (token stays in .env; 2026-12-05).
+        Route::get('/system/sms', [\App\Http\Controllers\Admin\AdminSmsController::class, 'show'])->middleware('throttle:30,1,admin-sms');
+        Route::post('/system/sms/test', [\App\Http\Controllers\Admin\AdminSmsController::class, 'test'])->middleware('throttle:3,1,admin-sms-test');
         // System Diagnostics: detect failures; fixes come from a fixed allow-list.
         Route::get('/system/diagnostics', [\App\Http\Controllers\Admin\AdminSystemDiagnosticsController::class, 'index'])->middleware('throttle:30,1');
         Route::post('/system/diagnostics/fix', [\App\Http\Controllers\Admin\AdminSystemDiagnosticsController::class, 'fix'])->middleware('throttle:20,1');

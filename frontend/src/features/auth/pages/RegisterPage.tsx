@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useForm, type FieldErrors } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { readApiError, sendRegistrationCode } from '@/features/auth/services/registration-code'
 import { usePendingRegistration } from '@/features/auth/services/pending-registration'
+import { createAvailabilityStore, markTaken, useAvailabilityCheck, withAvailability } from '@/features/auth/services/registration-availability'
 import { MINIMUM_AGE, NAME_MESSAGE, NAME_PATTERN, PH_MOBILE_MESSAGE, birthdateProblem, isPhMobile, normalizePhMobile } from '@/features/auth/services/registration-rules'
 import { STREET_MESSAGE, ZIP_MESSAGE, ZIP_PATTERN, joinStreet } from '@/features/auth/services/ph-address'
 import { usePersistFormRHF } from '@/shared/hooks/use-persist-form-rhf'
@@ -141,11 +142,13 @@ export default function RegisterPage() {
   const [selfie, setSelfie] = useState<File | null>(null)
   const startPending = usePendingRegistration((s) => s.start)
   const navigate = useNavigate()
+  // Emails and numbers the server already said are taken (2026-12-05).
+  const availability = useRef(createAvailabilityStore()).current
 
   const form = useForm<FormData>({
     // Check each field as it is typed, not only on submit.
     mode: 'onChange',
-    resolver: zodResolver((role === 'tourist' ? touristSchema : businessOwnerSchema) as any),
+    resolver: withAvailability(zodResolver((role === 'tourist' ? touristSchema : businessOwnerSchema) as any), availability),
     defaultValues: {
       role,
       step: 1,
@@ -173,6 +176,9 @@ export default function RegisterPage() {
         : {}),
     } as FormData,
   })
+
+  // A taken email or mobile number shows under its field as it is typed.
+  useAvailabilityCheck({ form, role, store: availability })
 
   // The draft is removed by RegisterVerifyPage once the account exists.
   usePersistFormRHF({
@@ -234,6 +240,10 @@ export default function RegisterPage() {
     for (const [field, messages] of Object.entries(errors)) {
       // house_no_street is typed as House No. + Street: show its error on the street.
       const target = field === 'house_no_street' ? 'street' : field
+      // An "already registered" answer stays on the field until its value changes.
+      if ((field === 'email' || field === 'mobile_number') && messages[0]?.includes('already registered')) {
+        markTaken(availability, field, form.getValues(field as never), messages[0])
+      }
       if (messages[0] && field !== 'otp_code') form.setError(target as never, { type: 'server', message: messages[0] })
     }
     if (role === 'business_owner') {
@@ -258,7 +268,8 @@ export default function RegisterPage() {
     values.mobile_number = normalizePhMobile(String(values.mobile_number ?? ''))
 
     try {
-      const sent = await sendRegistrationCode(email, role)
+      // The number goes along so a taken one is refused here, on the form.
+      const sent = await sendRegistrationCode(email, role, String(values.mobile_number))
       startPending({
         role,
         values: { ...values, email },

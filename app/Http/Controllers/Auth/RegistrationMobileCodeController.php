@@ -48,14 +48,10 @@ class RegistrationMobileCodeController extends Controller
             'otp_code' => ['required', 'string', 'regex:/^\d{6}$/'],
             'mobile_number' => [
                 'bail', 'required', 'string', 'regex:'.PhilippineMobile::PATTERN,
-                function ($attribute, $value, $fail) use ($role) {
-                    $scope = $role === User::ROLE_RIDER ? null : $role;
-                    if (PhilippineMobile::isTaken((string) $value, $scope)) {
-                        $fail(match ($scope) {
-                            User::ROLE_TOURIST => 'This mobile number is already registered to a tourist account.',
-                            User::ROLE_BUSINESS_OWNER => 'This mobile number is already registered to a business owner account.',
-                            default => 'This mobile number is already registered.',
-                        });
+                function ($attribute, $value, $fail) {
+                    // One number, one account (2026-12-05): taken on any account.
+                    if (PhilippineMobile::takenForSignUp((string) $value)) {
+                        $fail(PhilippineMobile::SIGN_UP_TAKEN_MESSAGE);
                     }
                 },
             ],

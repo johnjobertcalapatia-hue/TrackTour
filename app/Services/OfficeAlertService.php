@@ -93,6 +93,13 @@ class OfficeAlertService
                 'changed' => ['Business changes to review', "{$business->business_name}{$where} changed its details and needs re-approval."],
                 default => ['New business application', "{$business->business_name} registered{$where}. Review it once its documents are in."],
             };
+            // Only the business's own town office may review it (2026-12-05). A town
+            // with no office account yet falls back to Bansud here, which cannot
+            // approve it: say what is needed instead.
+            $home = Municipality::withTrashed()->find($business->municipality_id);
+            if ($home && ! $home->isHome() && $this->townOfficers($home->id) === []) {
+                $message .= " {$home->name} has no Tourism Office account yet, and only its own office can review it: add one under Municipalities → Accounts.";
+            }
 
             $this->send(
                 $this->handlingOffice($business->municipality_id),

@@ -30,6 +30,34 @@ class IProgSmsProvider implements SmsProvider
         return 'iprogsms';
     }
 
+    /**
+     * Credits left on the iProgSMS account (GET {base}/account/sms_credits,
+     * answer {"status":"success","data":{"load_balance":"204.0"}}), or null
+     * when there is no token or the account cannot be read. For the admin's
+     * SMS page (2026-12-05).
+     */
+    public function credits(): ?float
+    {
+        $token = (string) config('sms.iprogsms.token');
+        if ($token === '') {
+            return null;
+        }
+
+        try {
+            $response = Http::acceptJson()
+                ->timeout((int) config('sms.iprogsms.timeout', 10))
+                ->get(rtrim((string) config('sms.iprogsms.base_url'), '/').'/account/sms_credits', ['api_token' => $token]);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        $balance = $response->json('data.load_balance');
+
+        return $response->successful() && $response->json('status') === 'success' && is_numeric($balance)
+            ? (float) $balance
+            : null;
+    }
+
     public function send(string $mobile, string $message): SmsSendResult
     {
         $token = (string) config('sms.iprogsms.token');

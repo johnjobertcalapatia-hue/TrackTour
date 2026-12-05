@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Exceptions\BusinessReviewScopeException;
 use App\Exceptions\ModerationException;
 use App\Models\ActivityLog;
 use App\Models\Business;
 use App\Models\BusinessDocument;
 use App\Models\BusinessStatusLog;
+use App\Models\Municipality;
 use App\Models\RequiredDocument;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -16,6 +18,12 @@ use Illuminate\Support\Facades\Cache;
  * Canonical business approval workflow, shared by the District Super Admin
  * (/admin/businesses) and the Municipality Tourism Admin (/municipal/businesses).
  * Callers are responsible for authorization and municipality scoping.
+ *
+ * Who reviews an application (2026-12-05): only the Tourism Office of the town
+ * the business is in. A Gloria business is approved, rejected and has its
+ * documents checked by the Gloria Tourism Office; the Bansud Tourism Office
+ * (District Super Admin) reviews Bansud's businesses only. Enforced here, so
+ * every caller gets it. Suspending an approved business stays district-wide.
  */
 class BusinessModerationService
 {
@@ -29,6 +37,45 @@ class BusinessModerationService
      * approved directly.
      */
     public const APPROVABLE_STATUSES = ['pending', 'suspended'];
+
+    /**
+     * Whether $actor may review (approve, reject, check documents of) the
+     * business: its own town's Tourism Office only.
+     */
+    public function canReview(?User $actor, Business $business): bool
+    {
+        return match ($actor?->role) {
+            User::ROLE_BANSUD_TOURISM_OFFICE => (bool) $this->town($business)?->isHome(),
+            User::ROLE_TOURISM_OFFICE => $this->scope->coversBusiness($actor, $business),
+            default => false,
+        };
+    }
+
+    /** "Gloria Tourism Office": the office that reviews this business. */
+    public function reviewingOffice(Business $business): string
+    {
+        $name = $this->town($business)?->name;
+
+        return $name ? "{$name} Tourism Office" : 'the Tourism Office of its town';
+    }
+
+    /** @throws BusinessReviewScopeException */
+    public function assertCanReview(User $actor, Business $business): void
+    {
+        if (! $this->canReview($actor, $business)) {
+            $town = $this->town($business)?->name;
+            throw new BusinessReviewScopeException($town
+                ? "Only the {$town} Tourism Office can review businesses located in {$town}."
+                : 'Only the Tourism Office of the town the business is in can review it.');
+        }
+    }
+
+    private function town(Business $business): ?Municipality
+    {
+        return $business->relationLoaded('municipality')
+            ? $business->municipality
+            : Municipality::find($business->municipality_id);
+    }
 
     /**
      * Document types the business's category requires today: required, active
@@ -85,12 +132,15 @@ class BusinessModerationService
     }
 
     /**
+     * @throws BusinessReviewScopeException when $actor is not the business's town office.
      * @throws ModerationException when the business was not submitted, a
      *         required document is missing or unverified, or any uploaded
      *         document is not yet verified.
      */
     public function approve(Business $business, User $actor, ?string $remarks = null): Business
     {
+        $this->assertCanReview($actor, $business);
+
         if (! in_array($business->status, self::APPROVABLE_STATUSES, true)) {
             throw new ModerationException(match ($business->status) {
                 'under_review' => 'This application is still a draft. The owner must submit it for review before it can be approved.',
@@ -136,8 +186,11 @@ class BusinessModerationService
         return $business;
     }
 
+    /** @throws BusinessReviewScopeException when $actor is not the business's town office. */
     public function reject(Business $business, User $actor, string $remarks): Business
     {
+        $this->assertCanReview($actor, $business);
+
         return $this->setStatus($business, $actor, 'rejected', $remarks, 'Rejected');
     }
 
@@ -153,6 +206,8 @@ class BusinessModerationService
         string $status,
         ?string $remarks = null
     ): BusinessDocument {
+        $this->assertCanReview($actor, $business);
+
         $document->update([
             'verification_status' => $status,
             'admin_remarks' => $remarks ?? $document->admin_remarks,

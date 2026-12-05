@@ -113,7 +113,7 @@ describe('Bansud admin navigation (tourism-focused)', () => {
     expect(screen.getByRole('heading', { name: 'Settings', level: 1 })).toBeInTheDocument()
     expect(screen.queryByText('configuration page')).toBeNull()
     const buttons = within(screen.getByRole('navigation', { name: 'Settings sections' })).getAllByRole('link')
-    const labels = ['Platform Configuration', 'Access Control', 'Document Verification', 'Security', 'Data Backup', 'System Diagnostics', 'Incident History']
+    const labels = ['Platform Configuration', 'Access Control', 'Document Verification', 'SMS', 'Security', 'Data Backup', 'System Diagnostics', 'Incident History']
     expect(buttons).toHaveLength(labels.length)
     buttons.forEach((b, i) => expect(b.textContent).toMatch(new RegExp(`^${labels[i]}`)))
     expect(within(screen.getByRole('navigation', { name: 'Admin navigation' })).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
